@@ -24,10 +24,10 @@ use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 
-use crate::ModuleClient;
 use crate::client::ClientOptions;
 use crate::config::EdgeEnvironment;
 use crate::mqtt::codec::{self, ConnAck, Connect, ConnectReturnCode, Packet, Publish, QoS, SubAck};
+use crate::{ModuleClient, ReconnectPolicy};
 
 /// Deadline for every wait in the tests: generous, so slow CI runners pass,
 /// but bounded, so a broken test fails instead of hanging.
@@ -263,6 +263,7 @@ pub(crate) struct ConnectRecord {
 pub(crate) struct Event {
     pub(crate) topic: String,
     pub(crate) payload: Bytes,
+    pub(crate) packet_id: u16,
     pub(crate) dup: bool,
 }
 
@@ -301,11 +302,14 @@ enum Control {
 }
 
 struct HubState {
+    available: bool,
+    refusals: VecDeque<ConnectReturnCode>,
     hold_acks: bool,
     held: Vec<u16>,
     desired: Value,
     reported: Value,
     connects: Vec<ConnectRecord>,
+    graceful_disconnects: usize,
     subscriptions: Vec<Vec<String>>,
     events: Vec<Event>,
     input_acks: Vec<u16>,
@@ -317,8 +321,8 @@ struct HubState {
 }
 
 /// edgeHub for one module: MQTT over TLS on one port, direct method
-/// invocation over HTTPS on another, the module twin, and switches to drop
-/// connections or hold acknowledgements.
+/// invocation over HTTPS on another, the module twin, and switches to make it
+/// refuse, disappear, drop connections or hold acknowledgements.
 pub(crate) struct FakeEdgeHub {
     pub(crate) workload: FakeWorkload,
     mqtt_port: u16,
@@ -333,11 +337,14 @@ impl FakeEdgeHub {
         let pki = TestPki::new("localhost");
         let workload = FakeWorkload::start(MODULE_KEY.to_vec(), pki.ca_pem.clone());
         let state = Arc::new(Mutex::new(HubState {
+            available: true,
+            refusals: VecDeque::new(),
             hold_acks: false,
             held: Vec::new(),
             desired: json!({ "$version": 1 }),
             reported: json!({ "$version": 1 }),
             connects: Vec::new(),
+            graceful_disconnects: 0,
             subscriptions: Vec::new(),
             events: Vec::new(),
             input_acks: Vec::new(),
@@ -365,6 +372,11 @@ impl FakeEdgeHub {
             let (hub, acceptor) = (hub.clone(), acceptor.clone());
             tokio::spawn(async move {
                 while let Ok((tcp, _)) = mqtt.accept().await {
+                    if !lock(&hub.state).available {
+                        // Gone: the module sees the connection reset during the TLS handshake.
+                        drop(tcp);
+                        continue;
+                    }
                     let (hub, acceptor) = (hub.clone(), acceptor.clone());
                     tokio::spawn(async move {
                         if let Ok(stream) = acceptor.accept(tcp).await {
@@ -395,11 +407,15 @@ impl FakeEdgeHub {
         }
     }
 
-    /// Options pointing at this hub, with deadlines short enough for tests.
+    /// Options pointing at this hub, with reconnect delays short enough for tests.
     pub(crate) fn options(&self) -> ClientOptions {
         ClientOptions {
             gateway_port: self.mqtt_port,
             method_port: self.https_port,
+            reconnect: ReconnectPolicy {
+                initial_delay: Duration::from_millis(20),
+                max_delay: Duration::from_millis(200),
+            },
             connect_timeout: Duration::from_secs(5),
             operation_timeout: Duration::from_secs(5),
             ..ClientOptions::default()
@@ -419,6 +435,16 @@ impl FakeEdgeHub {
     }
 
     // Switches -----------------------------------------------------------
+
+    /// Accepts (true) or resets (false) new connections.
+    pub(crate) fn set_available(&self, available: bool) {
+        lock(&self.state).available = available;
+    }
+
+    /// Answers the next CONNECT with `code`.
+    pub(crate) fn refuse_next(&self, code: ConnectReturnCode) {
+        lock(&self.state).refusals.push_back(code);
+    }
 
     /// Stops acknowledging messages until [`release_acks`](Self::release_acks).
     pub(crate) fn hold_acks(&self) {
@@ -569,8 +595,19 @@ impl FakeEdgeHub {
         lock(&self.state).reported.clone()
     }
 
+    pub(crate) fn graceful_disconnects(&self) -> usize {
+        lock(&self.state).graceful_disconnects
+    }
+
     pub(crate) fn invocations(&self) -> Vec<InvocationRecord> {
         lock(&self.state).invocations.clone()
+    }
+
+    pub(crate) async fn wait_connects(&self, count: usize) -> Vec<ConnectRecord> {
+        self.wait_for("connections", |state| {
+            (state.connects.len() >= count).then(|| state.connects.clone())
+        })
+        .await
     }
 
     pub(crate) async fn wait_events(&self, count: usize) -> Vec<Event> {
@@ -583,6 +620,13 @@ impl FakeEdgeHub {
     pub(crate) async fn wait_input_acks(&self, count: usize) -> Vec<u16> {
         self.wait_for("input acknowledgements", |state| {
             (state.input_acks.len() >= count).then(|| state.input_acks.clone())
+        })
+        .await
+    }
+
+    pub(crate) async fn wait_subscriptions(&self, count: usize) -> Vec<Vec<String>> {
+        self.wait_for("subscriptions", |state| {
+            (state.subscriptions.len() >= count).then(|| state.subscriptions.clone())
         })
         .await
     }
@@ -637,13 +681,18 @@ impl Hub {
         };
 
         let record = self.check_connect(&connect);
-        self.update(|state| state.connects.push(record.clone()));
-        let code = match &record.token {
-            Err(_) => ConnectReturnCode::BadUserNameOrPassword,
-            Ok(_) if record.client_id != format!("{DEVICE}/{MODULE}") => {
+        let refusal = self.update(|state| {
+            let refusal = state.refusals.pop_front();
+            state.connects.push(record.clone());
+            refusal
+        });
+        let code = match (refusal, &record.token) {
+            (Some(code), _) => code,
+            (None, Err(_)) => ConnectReturnCode::BadUserNameOrPassword,
+            (None, Ok(_)) if record.client_id != format!("{DEVICE}/{MODULE}") => {
                 ConnectReturnCode::IdentifierRejected
             }
-            Ok(_) => ConnectReturnCode::Accepted,
+            (None, Ok(_)) => ConnectReturnCode::Accepted,
         };
         let mut out = BytesMut::new();
         codec::encode(
@@ -670,6 +719,7 @@ impl Hub {
                 packet = read_packet(&mut reader, &mut buf) => {
                     let Some(packet) = packet else { break };
                     if matches!(packet, Packet::Disconnect) {
+                        self.update(|state| state.graceful_disconnects += 1);
                         break;
                     }
                     for reply in self.handle(packet) {
@@ -765,6 +815,7 @@ impl Hub {
             let event = Event {
                 topic: publish.topic,
                 payload: publish.payload,
+                packet_id,
                 dup: publish.dup,
             };
             let hold = self.update(|state| {

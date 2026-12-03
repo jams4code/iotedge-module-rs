@@ -12,7 +12,8 @@ use serde::Serialize;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
-use crate::capacity::{Capacity, QueueLimits, Reservation, ReserveError};
+use crate::backoff::ReconnectPolicy;
+use crate::capacity::{Capacity, QueueLimits, ReserveError};
 use crate::config::EdgeEnvironment;
 use crate::input::InputStream;
 use crate::invoke::Invoker;
@@ -37,8 +38,8 @@ const MAX_TOPIC_LEN: usize = 65_535;
 #[non_exhaustive]
 pub struct ClientOptions {
     /// Limits on messages accepted for outputs and not yet acknowledged by
-    /// edgeHub. When reached, [`ModuleClient::send_output`] and
-    /// [`ModuleClient::queue_output`] wait for space.
+    /// edgeHub. When reached, [`ModuleClient::send_output`] waits and
+    /// [`ModuleClient::try_queue_output`] fails with [`Error::QueueFull`].
     pub send_queue: QueueLimits,
     /// Limits on input messages delivered to the application and not yet
     /// dropped. When reached, the client stops reading from edgeHub until the
@@ -53,13 +54,20 @@ pub struct ClientOptions {
     pub input_queue: QueueLimits,
     /// Messages written to edgeHub and not yet acknowledged (default 16).
     pub max_in_flight: usize,
+    /// Fails a send that edgeHub has not acknowledged within this time.
+    /// `None` (the default) waits as long as it takes, inside the queue limits.
+    pub send_timeout: Option<Duration>,
     /// Deadline for twin reads and reported property updates (default 60 s).
     pub operation_timeout: Duration,
     /// MQTT keep-alive (default 60 s). A dead connection is detected within
     /// twice this time.
     pub keep_alive: Duration,
-    /// Lifetime of the SAS token (default 1 hour, minimum 5 s).
+    /// Lifetime of the SAS token (default 1 hour, minimum 5 s). The client
+    /// reconnects with a fresh token after 80% of it, so short lifetimes mean
+    /// frequent reconnects.
     pub token_ttl: Duration,
+    /// Delays between reconnection attempts.
+    pub reconnect: ReconnectPolicy,
     /// Deadline for one connection attempt, TLS and MQTT included (default 30 s).
     pub connect_timeout: Duration,
     /// Method calls waiting for the application; more are answered with 503 (default 16).
@@ -79,9 +87,11 @@ impl Default for ClientOptions {
                 max_bytes: 4 * 1024 * 1024,
             },
             max_in_flight: 16,
+            send_timeout: None,
             operation_timeout: Duration::from_secs(60),
             keep_alive: Duration::from_secs(60),
             token_ttl: Duration::from_secs(3600),
+            reconnect: ReconnectPolicy::default(),
             connect_timeout: Duration::from_secs(30),
             method_queue: 16,
             workload_timeout: Duration::from_secs(10),
@@ -129,9 +139,33 @@ pub enum ConnectionState {
     Connecting,
     /// Connected and subscribed.
     Connected,
-    /// The connection ended or could not be opened, or every handle was
-    /// dropped. The client is done.
+    /// Not connected; the next attempt starts after `retry_in`.
+    Disconnected {
+        /// Why the last attempt or connection failed.
+        reason: String,
+        /// Delay before the next attempt.
+        retry_in: Duration,
+    },
+    /// Shut down; the client will not reconnect.
     Closed,
+}
+
+/// A message handed back by [`ModuleClient::shutdown`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputMessage {
+    /// Output it was sent to.
+    pub output: String,
+    /// The message.
+    pub message: Message,
+}
+
+/// Messages still held by the client when it shut down.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ShutdownReport {
+    /// Never written to edgeHub.
+    pub unsent: Vec<OutputMessage>,
+    /// Written but not acknowledged: edgeHub may or may not have stored them.
+    pub unconfirmed: Vec<OutputMessage>,
 }
 
 /// Counters and queue usage.
@@ -142,6 +176,10 @@ pub struct Stats {
     pub connects: u64,
     /// Messages acknowledged by edgeHub.
     pub acknowledged: u64,
+    /// Messages re-sent after a reconnect.
+    pub retransmitted: u64,
+    /// Sends that failed with a timeout.
+    pub timed_out: u64,
     /// Input messages received.
     pub inputs_received: u64,
     /// Messages queued or in flight.
@@ -169,11 +207,53 @@ impl Future for Delivery {
     }
 }
 
+/// Error of [`ModuleClient::try_queue_output`], carrying the message back so
+/// the caller can retry, drop or divert it without having cloned it first.
+#[derive(Debug)]
+pub struct TryQueueError {
+    error: Error,
+    message: Box<Message>,
+}
+
+impl TryQueueError {
+    fn new(error: Error, message: Message) -> Self {
+        Self {
+            error,
+            message: Box::new(message),
+        }
+    }
+
+    /// Why the message was not queued: [`Error::QueueFull`],
+    /// [`Error::MessageTooLarge`], [`Error::Closed`] or an invalid output name.
+    #[must_use]
+    pub fn error(&self) -> &Error {
+        &self.error
+    }
+
+    /// The message, unchanged.
+    #[must_use]
+    pub fn into_message(self) -> Message {
+        *self.message
+    }
+}
+
+impl std::fmt::Display for TryQueueError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
+impl std::error::Error for TryQueueError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
 /// Client for an IoT Edge module. Cheap to clone; clones share one connection.
 ///
 /// Created from the environment the IoT Edge runtime injects. It connects in
-/// the background; sends made before the connection is up wait in a bounded
-/// queue.
+/// the background and reconnects on its own; sends made while disconnected
+/// wait in a bounded queue.
 #[derive(Debug, Clone)]
 pub struct ModuleClient {
     inner: Arc<Inner>,
@@ -186,6 +266,7 @@ struct Inner {
     topics: Topics,
     options: ClientOptions,
     send_capacity: Capacity,
+    input_capacity: Capacity,
     counters: Arc<Counters>,
     state: watch::Receiver<ConnectionState>,
     invoker: Invoker,
@@ -233,7 +314,7 @@ impl ModuleClient {
             }),
             topics: topics.clone(),
             send_capacity: send_capacity.clone(),
-            input_capacity,
+            input_capacity: input_capacity.clone(),
             counters: Arc::clone(&counters),
             state: state_tx,
             commands_tx: commands.downgrade(),
@@ -252,6 +333,7 @@ impl ModuleClient {
                 topics,
                 options,
                 send_capacity,
+                input_capacity,
                 counters,
                 state,
                 invoker,
@@ -279,7 +361,25 @@ impl ModuleClient {
             .reserve(size)
             .await
             .map_err(reserve_error)?;
-        Ok(self.enqueue(topic, message, reservation))
+        Ok(self.enqueue(output, topic, message, reservation))
+    }
+
+    /// Queues a message without waiting. Fails with [`Error::QueueFull`] and
+    /// returns the message when the send queue has no room.
+    pub fn try_queue_output(
+        &self,
+        output: &str,
+        message: Message,
+    ) -> Result<Delivery, TryQueueError> {
+        let prepared = self.prepare(output, &message);
+        let (topic, size) = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => return Err(TryQueueError::new(error, message)),
+        };
+        match self.inner.send_capacity.try_reserve(size) {
+            Ok(reservation) => Ok(self.enqueue(output, topic, message, reservation)),
+            Err(error) => Err(TryQueueError::new(reserve_error(error), message)),
+        }
     }
 
     fn prepare(&self, output: &str, message: &Message) -> Result<(String, usize)> {
@@ -306,12 +406,25 @@ impl ModuleClient {
         Ok((topic, queued))
     }
 
-    fn enqueue(&self, topic: String, message: Message, reservation: Reservation) -> Delivery {
+    fn enqueue(
+        &self,
+        output: &str,
+        topic: String,
+        message: Message,
+        reservation: crate::capacity::Reservation,
+    ) -> Delivery {
         let (done, receiver) = oneshot::channel();
+        let deadline = self
+            .inner
+            .options
+            .send_timeout
+            .map(|timeout| Instant::now() + timeout);
         let outbound = Outbound {
+            output: output.to_owned(),
             topic,
             message,
             reservation,
+            deadline,
             done,
         };
         // If the task is gone, the dropped sender resolves the Delivery with Closed.
@@ -436,6 +549,8 @@ impl ModuleClient {
         Stats {
             connects: counters.connects.load(Ordering::Relaxed),
             acknowledged: counters.acknowledged.load(Ordering::Relaxed),
+            retransmitted: counters.retransmitted.load(Ordering::Relaxed),
+            timed_out: counters.timed_out.load(Ordering::Relaxed),
             inputs_received: counters.inputs_received.load(Ordering::Relaxed),
             queued_messages,
             queued_bytes,
@@ -446,6 +561,20 @@ impl ModuleClient {
     #[must_use]
     pub fn environment(&self) -> &EdgeEnvironment {
         &self.inner.env
+    }
+
+    /// Stops accepting messages, keeps sending what is queued until it is
+    /// acknowledged or `timeout` passes, then disconnects. Messages left over
+    /// are handed back. Every clone of the client is closed.
+    pub async fn shutdown(&self, timeout: Duration) -> ShutdownReport {
+        self.inner.send_capacity.close();
+        self.inner.input_capacity.close();
+        let (reply, receiver) = oneshot::channel();
+        let deadline = Instant::now() + timeout;
+        if self.command(Command::Shutdown { deadline, reply }).is_err() {
+            return ShutdownReport::default();
+        }
+        receiver.await.unwrap_or_default()
     }
 
     fn command(&self, command: Command) -> Result<()> {

@@ -8,8 +8,11 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::time::timeout;
 
+use crate::mqtt::codec::ConnectReturnCode;
 use crate::testkit::{DEVICE, FakeEdgeHub, MODULE, WAIT};
-use crate::{Error, Message, MethodInvocation, ModuleClient, QueueLimits, UpdateKind};
+use crate::{
+    ConnectionState, Error, Message, MethodInvocation, ModuleClient, QueueLimits, UpdateKind,
+};
 
 const SHORT: Duration = Duration::from_millis(300);
 
@@ -72,6 +75,24 @@ async fn connects_with_the_module_identity_from_the_workload_api() {
 }
 
 #[tokio::test]
+async fn workload_failures_are_retried_until_the_runtime_answers() {
+    let hub = FakeEdgeHub::start().await;
+    // More failures than one connection attempt retries: the client backs off and tries again.
+    hub.workload.fail_next(500, 4);
+    let client = hub.client();
+    connected(&hub, &client).await;
+}
+
+#[tokio::test]
+async fn refused_connections_are_retried() {
+    let hub = FakeEdgeHub::start().await;
+    hub.refuse_next(ConnectReturnCode::NotAuthorized);
+    let client = hub.client();
+    connected(&hub, &client).await;
+    assert_eq!(hub.connects().len(), 2);
+}
+
+#[tokio::test]
 async fn invalid_options_are_rejected() {
     let hub = FakeEdgeHub::start().await;
     let mut options = hub.options();
@@ -129,6 +150,158 @@ async fn a_send_completes_only_when_edgehub_acknowledges() {
     );
     hub.release_acks();
     timeout(WAIT, delivery).await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn unacknowledged_messages_are_resent_after_reconnecting() {
+    let hub = FakeEdgeHub::start().await;
+    hub.hold_acks();
+    let client = hub.client();
+    let mut deliveries = Vec::new();
+    for n in 0..3 {
+        deliveries.push(client.queue_output("telemetry", reading(n)).await.unwrap());
+    }
+    let first = hub.wait_events(3).await;
+
+    hub.drop_connection();
+    hub.wait_connects(2).await;
+    hub.release_acks();
+    for delivery in deliveries {
+        timeout(WAIT, delivery).await.unwrap().unwrap();
+    }
+
+    let resent = &hub.events()[3..6];
+    for (original, again) in first.iter().zip(resent) {
+        assert!(again.dup, "a re-sent message must carry DUP");
+        assert_eq!(
+            again.packet_id, original.packet_id,
+            "MQTT 3.1.1 re-sends with the original packet id"
+        );
+        assert_eq!(again.payload, original.payload);
+    }
+    assert_eq!(client.stats().retransmitted, 3);
+}
+
+#[tokio::test]
+async fn messages_queued_during_an_outage_are_delivered_in_order() {
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    connected(&hub, &client).await;
+
+    hub.set_available(false);
+    hub.drop_connection();
+    let mut deliveries = Vec::new();
+    for n in 0..5 {
+        deliveries.push(client.queue_output("telemetry", reading(n)).await.unwrap());
+    }
+    tokio::time::sleep(SHORT).await;
+    assert!(hub.events().is_empty());
+    assert!(matches!(
+        *client.connection_state().borrow(),
+        ConnectionState::Disconnected { .. } | ConnectionState::Connecting
+    ));
+
+    hub.set_available(true);
+    for delivery in deliveries {
+        timeout(WAIT, delivery).await.unwrap().unwrap();
+    }
+    let sequence: Vec<_> = hub
+        .events()
+        .iter()
+        .map(|event| event.json()["sequence"].clone())
+        .collect();
+    assert_eq!(sequence, [0, 1, 2, 3, 4]);
+}
+
+#[tokio::test]
+async fn a_send_timeout_fails_the_send_and_frees_the_queue() {
+    let hub = FakeEdgeHub::start().await;
+    hub.hold_acks();
+    let mut options = hub.options();
+    options.send_timeout = Some(SHORT);
+    let client = hub.client_with(options);
+
+    let error = timeout(WAIT, client.send_output("telemetry", reading(1)))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            Error::Timeout {
+                operation: "send",
+                ..
+            }
+        ),
+        "{error}"
+    );
+    let stats = client.stats();
+    assert_eq!((stats.timed_out, stats.queued_messages), (1, 0));
+}
+
+#[tokio::test]
+async fn a_timed_out_send_keeps_its_packet_id_until_edgehub_answers() {
+    let hub = FakeEdgeHub::start().await;
+    hub.hold_acks();
+    let mut options = hub.options();
+    options.send_timeout = Some(Duration::from_secs(1));
+    options.max_in_flight = 1;
+    let client = hub.client_with(options);
+
+    assert!(matches!(
+        client.send_output("telemetry", reading(1)).await,
+        Err(Error::Timeout { .. })
+    ));
+    let second = client.queue_output("telemetry", reading(2)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        hub.events().len(),
+        1,
+        "the timed-out message still occupies the window on the wire"
+    );
+
+    hub.release_acks();
+    timeout(WAIT, second).await.unwrap().unwrap();
+    let events = hub.events();
+    assert_ne!(events[0].packet_id, events[1].packet_id);
+}
+
+#[tokio::test]
+async fn a_full_queue_rejects_or_waits() {
+    let hub = FakeEdgeHub::start().await;
+    hub.hold_acks();
+    let mut options = hub.options();
+    options.send_queue = QueueLimits {
+        max_messages: 2,
+        max_bytes: 1024 * 1024,
+    };
+    options.max_in_flight = 1;
+    let client = hub.client_with(options);
+
+    let first = client.try_queue_output("telemetry", reading(1)).unwrap();
+    let second = client.try_queue_output("telemetry", reading(2)).unwrap();
+    let rejected = client
+        .try_queue_output("telemetry", reading(3))
+        .unwrap_err();
+    assert!(matches!(rejected.error(), Error::QueueFull));
+    assert_eq!(
+        rejected.into_message(),
+        reading(3),
+        "the message comes back unchanged"
+    );
+
+    let waiting = client.queue_output("telemetry", reading(3));
+    tokio::pin!(waiting);
+    assert!(
+        timeout(SHORT, &mut waiting).await.is_err(),
+        "queue_output must wait for space"
+    );
+
+    hub.release_acks();
+    timeout(WAIT, first).await.unwrap().unwrap();
+    timeout(WAIT, second).await.unwrap().unwrap();
+    let third = timeout(WAIT, waiting).await.unwrap().unwrap();
+    timeout(WAIT, third).await.unwrap().unwrap();
 }
 
 #[tokio::test]
@@ -272,6 +445,30 @@ async fn desired_updates_start_with_the_full_document_then_follow_patches() {
 }
 
 #[tokio::test]
+async fn desired_changes_made_while_disconnected_are_reconciled() {
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    let mut desired = client.desired_properties().unwrap();
+    assert_eq!(
+        timeout(WAIT, desired.recv())
+            .await
+            .unwrap()
+            .unwrap()
+            .version,
+        1
+    );
+
+    hub.set_available(false);
+    hub.drop_connection();
+    hub.update_desired_silently(&json!({ "samplingIntervalMs": 750 }));
+    hub.set_available(true);
+
+    let update = timeout(WAIT, desired.recv()).await.unwrap().unwrap();
+    assert_eq!((update.kind, update.version), (UpdateKind::Full, 2));
+    assert_eq!(update.properties["samplingIntervalMs"], 750);
+}
+
+#[tokio::test]
 async fn a_missed_patch_is_repaired_with_a_full_read() {
     let hub = FakeEdgeHub::start().await;
     let client = hub.client();
@@ -400,4 +597,101 @@ async fn invocation_errors_carry_the_edgehub_status() {
         "{error}"
     );
     assert!(!error.is_transient());
+}
+
+// Lifecycle ----------------------------------------------------------------------------
+
+#[tokio::test]
+async fn an_edgehub_restart_restores_subscriptions() {
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    let mut inputs = client.inputs().unwrap();
+    let _methods = client.direct_methods().unwrap();
+    connected(&hub, &client).await;
+    let before = hub.wait_subscriptions(1).await;
+
+    hub.drop_connection();
+    let after = hub.wait_subscriptions(2).await;
+    let (mut before, mut after) = (before[0].clone(), after[1].clone());
+    before.sort();
+    after.sort();
+    assert_eq!(before, after);
+
+    timeout(WAIT, client.wait_connected())
+        .await
+        .unwrap()
+        .unwrap();
+    hub.send_input("commands", &[], b"after restart");
+    assert_eq!(
+        timeout(WAIT, inputs.recv())
+            .await
+            .unwrap()
+            .unwrap()
+            .message()
+            .payload(),
+        b"after restart"
+    );
+}
+
+#[tokio::test]
+async fn tokens_are_renewed_before_they_expire() {
+    let hub = FakeEdgeHub::start().await;
+    let mut options = hub.options();
+    options.token_ttl = Duration::from_secs(5);
+    let client = hub.client_with(options);
+
+    let connects = hub.wait_connects(2).await;
+    let (first, second) = (
+        connects[0].token.clone().unwrap(),
+        connects[1].token.clone().unwrap(),
+    );
+    assert!(second > first, "the second connection must use a new token");
+    assert_eq!(hub.graceful_disconnects(), 1, "renewal disconnects cleanly");
+    client.send_output("telemetry", reading(1)).await.unwrap();
+}
+
+#[tokio::test]
+async fn shutdown_flushes_what_is_queued() {
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    let mut deliveries = Vec::new();
+    for n in 0..5 {
+        deliveries.push(client.queue_output("telemetry", reading(n)).await.unwrap());
+    }
+    let report = client.shutdown(WAIT).await;
+    assert!(
+        report.unsent.is_empty() && report.unconfirmed.is_empty(),
+        "{report:?}"
+    );
+    for delivery in deliveries {
+        delivery.await.unwrap();
+    }
+    assert_eq!(hub.events().len(), 5);
+    assert_eq!(*client.connection_state().borrow(), ConnectionState::Closed);
+    assert!(matches!(
+        client.send_output("telemetry", reading(9)).await,
+        Err(Error::Closed)
+    ));
+}
+
+#[tokio::test]
+async fn shutdown_hands_back_what_edgehub_did_not_confirm() {
+    let hub = FakeEdgeHub::start().await;
+    hub.hold_acks();
+    let mut options = hub.options();
+    options.max_in_flight = 2;
+    let client = hub.client_with(options);
+    let mut deliveries = Vec::new();
+    for n in 0..4 {
+        deliveries.push(client.queue_output("telemetry", reading(n)).await.unwrap());
+    }
+    hub.wait_events(2).await;
+
+    let report = client.shutdown(SHORT).await;
+    assert_eq!(report.unconfirmed.len(), 2, "written, not acknowledged");
+    assert_eq!(report.unsent.len(), 2, "never written");
+    assert_eq!(report.unsent[0].message, reading(2));
+    for delivery in deliveries {
+        assert!(matches!(delivery.await, Err(Error::Closed)));
+    }
 }

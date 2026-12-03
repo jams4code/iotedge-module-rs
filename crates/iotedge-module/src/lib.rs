@@ -6,10 +6,11 @@
 //!
 //! - send messages to named outputs and receive them on named inputs, with
 //!   their application and system properties;
-//! - read the module twin, follow desired properties and patch reported
-//!   properties;
+//! - read the module twin, follow desired properties (reconciled after every
+//!   reconnect) and patch reported properties;
 //! - answer direct methods, and call direct methods on other modules;
-//! - keep queued messages within explicit count and byte limits.
+//! - stay connected: reconnect with backoff, renew tokens, re-subscribe, and
+//!   keep unacknowledged messages within explicit count and byte limits.
 //!
 //! No connection string or key is involved. Tokens are signed by the IoT
 //! Edge workload API, and edgeHub's certificate is checked against the trust
@@ -44,13 +45,17 @@
 //! - [`ModuleClient::send_output`] resolves when edgeHub acknowledges the
 //!   message. edgeHub acknowledges after routing it and persisting it in the
 //!   store of every matching route, also while the cloud is unreachable.
+//! - A message whose connection drops before the acknowledgement is sent
+//!   again after reconnecting, so edgeHub can receive it twice. Use a message
+//!   id or a sequence number when duplicates matter.
 //! - Input messages are acknowledged when dropped. edgeHub redelivers inputs
 //!   that are not acknowledged in time, so a handler can see one twice.
 //! - Nothing is persisted by the client: messages it still holds when the
-//!   process exits are lost.
+//!   process exits are lost. [`ModuleClient::shutdown`] hands them back.
 //!
 //! [Azure IoT Edge]: https://learn.microsoft.com/azure/iot-edge/
 
+mod backoff;
 mod capacity;
 mod client;
 mod config;
@@ -71,8 +76,12 @@ mod e2e;
 #[cfg(test)]
 mod testkit;
 
+pub use backoff::ReconnectPolicy;
 pub use capacity::QueueLimits;
-pub use client::{ClientOptions, ConnectionState, Delivery, MAX_MESSAGE_SIZE, ModuleClient, Stats};
+pub use client::{
+    ClientOptions, ConnectionState, Delivery, MAX_MESSAGE_SIZE, ModuleClient, OutputMessage,
+    ShutdownReport, Stats, TryQueueError,
+};
 pub use config::EdgeEnvironment;
 pub use error::{ConnectRefusal, Error, Result};
 pub use input::{InputMessage, InputStream};

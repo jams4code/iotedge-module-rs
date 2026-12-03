@@ -1,0 +1,14 @@
+# Changelog
+
+All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- `ModuleClient` for IoT Edge modules: identity from the workload API, MQTT over TLS to edgeHub, verified against the runtime's trust bundle.
+- Routed messages: `send_output`, `queue_output`, `try_queue_output` and `inputs`, with system and application properties.
+- Module twin: `twin`, `update_reported`, and a `desired_properties` stream reconciled after every reconnect and on version gaps.
+- Direct methods: `direct_methods`, and `invoke_module_method` / `invoke_device_method` through edgeHub.
+- Recovery: reconnect with backoff and jitter, token renewal, resubscription, re-send of unacknowledged messages.
+- Limits: send and input queues bounded by count and bytes, in-flight window, send timeout, `shutdown` with a report of undelivered messages.

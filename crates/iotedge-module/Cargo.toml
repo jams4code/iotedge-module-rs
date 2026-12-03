@@ -13,6 +13,7 @@ categories = ["network-programming", "asynchronous", "embedded"]
 [dependencies]
 base64.workspace = true
 bytes.workspace = true
+fastrand.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
@@ -27,7 +28,6 @@ tokio-rustls.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-fastrand.workspace = true
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 ring = "0.17"
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
