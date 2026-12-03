@@ -10,10 +10,15 @@
 //! 1. Connect: fetch the trust bundle, sign a token through the workload API,
 //!    open TLS to the gateway, send CONNECT with `CleanSession = 0` (as the
 //!    Microsoft SDKs do).
-//! 2. Serve: subscribe to the enabled features, read the twin when desired
-//!    properties are followed, then move queued work onto the wire within the
-//!    in-flight limit.
-//! 3. When the connection ends, fail what is still pending and stop.
+//! 2. Serve: subscribe to the enabled features, re-send unacknowledged
+//!    publishes with their original packet ids (MQTT 3.1.1, section 4.4),
+//!    read the twin when desired properties are followed, then move queued
+//!    work onto the wire within the in-flight limit.
+//! 3. On loss, wait with backoff and jitter, then go back to 1. Queued and
+//!    unacknowledged messages stay in memory, inside the configured limits.
+//! 4. Before the token expires, drain in-flight messages briefly, disconnect
+//!    and reconnect with a fresh token. MQTT 3.1.1 cannot re-authenticate a
+//!    live connection, and edgeHub drops connections whose token expired.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
@@ -27,8 +32,11 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 use tokio_rustls::client::TlsStream;
 
+use crate::backoff::Backoff;
 use crate::capacity::{Capacity, Reservation, ReserveError};
-use crate::client::{ClientOptions, ConnectionState, MAX_MESSAGE_SIZE};
+use crate::client::{
+    ClientOptions, ConnectionState, MAX_MESSAGE_SIZE, OutputMessage, ShutdownReport,
+};
 use crate::config::EdgeEnvironment;
 use crate::input::InputMessage;
 use crate::message::Message;
@@ -50,6 +58,10 @@ const MAX_INBOUND_PACKET: usize = 512 * 1024;
 const WRITE_HIGH_WATER: usize = 256 * 1024;
 /// Granularity of deadline checks.
 const TICK: Duration = Duration::from_millis(250);
+/// How long a token renewal waits for in-flight acknowledgements.
+const RENEWAL_DRAIN: Duration = Duration::from_secs(5);
+/// Share of the token lifetime after which it is renewed (C SDK: 80%).
+const RENEW_AT_FRACTION: f64 = 0.8;
 
 type Tls = TlsStream<TcpStream>;
 
@@ -78,16 +90,22 @@ pub(crate) enum Command {
     EnableInputs(mpsc::UnboundedSender<InputMessage>),
     EnableMethods(mpsc::Sender<MethodCall>),
     EnableDesired(mpsc::Sender<DesiredUpdate>),
+    Shutdown {
+        deadline: Instant,
+        reply: oneshot::Sender<ShutdownReport>,
+    },
 }
 
 /// A message accepted for an output, waiting for edgeHub's acknowledgement.
 pub(crate) struct Outbound {
+    pub(crate) output: String,
     pub(crate) topic: String,
     pub(crate) message: Message,
     /// Queue space held until edgeHub acknowledges the message or the send
     /// fails; dropping it releases the space.
     #[allow(dead_code, reason = "held for its Drop, never read")]
     pub(crate) reservation: Reservation,
+    pub(crate) deadline: Option<Instant>,
     pub(crate) done: oneshot::Sender<Result<()>>,
 }
 
@@ -114,6 +132,8 @@ pub(crate) struct TwinResponse {
 pub(crate) struct Counters {
     pub(crate) connects: AtomicU64,
     pub(crate) acknowledged: AtomicU64,
+    pub(crate) retransmitted: AtomicU64,
+    pub(crate) timed_out: AtomicU64,
     pub(crate) inputs_received: AtomicU64,
 }
 
@@ -140,12 +160,14 @@ pub(crate) struct SessionContext {
 #[derive(Debug)]
 enum Ended {
     Lost(String),
+    RenewToken,
     Closed,
 }
 
 struct Established {
     stream: Tls,
     leftover: BytesMut,
+    renew_at: Instant,
 }
 
 struct TwinEntry {
@@ -153,6 +175,11 @@ struct TwinEntry {
     request_id: String,
     /// A read issued by the task to reconcile desired properties.
     reconcile: bool,
+}
+
+struct InFlight {
+    outbound: Outbound,
+    packet_id: u16,
 }
 
 struct StalledInput {
@@ -176,8 +203,9 @@ pub(crate) struct Session {
 
     /// Accepted messages not written yet, oldest first.
     queued: VecDeque<Outbound>,
-    /// Written messages waiting for PUBACK, by send order.
-    in_flight: BTreeMap<u64, Outbound>,
+    /// Written messages waiting for PUBACK, by send order. Kept across
+    /// reconnects and re-sent with their packet id and the DUP flag.
+    in_flight: BTreeMap<u64, InFlight>,
     packet_index: HashMap<u16, u64>,
     next_seq: u64,
     next_packet_id: u16,
@@ -207,6 +235,8 @@ pub(crate) struct Session {
     acks_dirty: bool,
     /// An input waiting for capacity. Reading pauses until it is delivered.
     stalled_input: Option<StalledInput>,
+
+    shutdown: Option<(Instant, oneshot::Sender<ShutdownReport>)>,
 }
 
 impl Session {
@@ -235,6 +265,7 @@ impl Session {
             input_acks: VecDeque::new(),
             acks_dirty: false,
             stalled_input: None,
+            shutdown: None,
         }
     }
 
@@ -243,33 +274,80 @@ impl Session {
     }
 
     pub(crate) async fn run(mut self) {
-        self.cx.state.send_replace(ConnectionState::Connecting);
-        let attempt = Arc::clone(&self.cx.connector).connect();
-        tokio::pin!(attempt);
-        let mut next_tick = Instant::now() + TICK;
-        let outcome = loop {
-            tokio::select! {
-                result = &mut attempt => break Some(result),
-                command = self.commands.recv() => {
-                    if !self.accept(command) { break None; }
+        let mut backoff = Backoff::new(self.options().reconnect);
+        let mut delay = Duration::ZERO;
+        while self.wait_disconnected(delay).await {
+            self.cx.state.send_replace(ConnectionState::Connecting);
+            let attempt = Arc::clone(&self.cx.connector).connect();
+            tokio::pin!(attempt);
+            let mut next_tick = Instant::now() + TICK;
+            let outcome = loop {
+                tokio::select! {
+                    result = &mut attempt => break Some(result),
+                    command = self.commands.recv() => {
+                        if !self.accept(command) { break None; }
+                    }
+                    () = tokio::time::sleep_until(next_tick) => {
+                        next_tick = Instant::now() + TICK;
+                        self.expire_deadlines();
+                        if self.should_stop() { break None; }
+                    }
                 }
-                () = tokio::time::sleep_until(next_tick) => {
-                    next_tick = Instant::now() + TICK;
-                    self.expire_deadlines();
+            };
+            let Some(outcome) = outcome else { break };
+            match outcome {
+                Ok(established) => {
+                    backoff.reset();
+                    self.cx.counters.connects.fetch_add(1, Ordering::Relaxed);
+                    let ended = self.serve(established).await;
+                    self.end_connection();
+                    match ended {
+                        Ended::Closed => break,
+                        Ended::RenewToken => {
+                            tracing::debug!("reconnecting with a renewed token");
+                            delay = Duration::ZERO;
+                        }
+                        Ended::Lost(reason) => {
+                            delay = backoff.next_delay();
+                            tracing::warn!(%reason, retry_in = ?delay, "connection to edgeHub lost");
+                            self.cx.state.send_replace(ConnectionState::Disconnected {
+                                reason,
+                                retry_in: delay,
+                            });
+                        }
+                    }
+                }
+                Err(error) => {
+                    delay = backoff.next_delay();
+                    tracing::warn!(%error, retry_in = ?delay, attempt = backoff.attempts(), "cannot connect to edgeHub");
+                    self.cx.state.send_replace(ConnectionState::Disconnected {
+                        reason: error.to_string(),
+                        retry_in: delay,
+                    });
                 }
             }
-        };
-        match outcome {
-            Some(Ok(established)) => {
-                self.cx.counters.connects.fetch_add(1, Ordering::Relaxed);
-                if let Ended::Lost(reason) = self.serve(established).await {
-                    tracing::warn!(%reason, "connection to edgeHub lost");
-                }
-            }
-            Some(Err(error)) => tracing::warn!(%error, "cannot connect to edgeHub"),
-            None => {}
         }
         self.finish();
+    }
+
+    /// Waits out a reconnect delay while accepting commands. Returns false
+    /// when the task must stop.
+    async fn wait_disconnected(&mut self, delay: Duration) -> bool {
+        let until = Instant::now() + delay;
+        loop {
+            if self.should_stop() {
+                return false;
+            }
+            if Instant::now() >= until {
+                return true;
+            }
+            tokio::select! {
+                () = tokio::time::sleep_until(until.min(Instant::now() + TICK)) => self.expire_deadlines(),
+                command = self.commands.recv() => {
+                    if !self.accept(command) { return false; }
+                }
+            }
+        }
     }
 
     /// Serves one established connection until it ends.
@@ -292,6 +370,7 @@ impl Session {
         let mut next_tick = Instant::now() + TICK;
         let mut awaiting_ping = false;
         let mut flushed = true;
+        let mut draining_since: Option<Instant> = None;
 
         loop {
             self.write_control(&mut write_buf);
@@ -300,7 +379,15 @@ impl Session {
                     self.desired_resync = false;
                     self.queue_reconcile();
                 }
-                self.pump(&mut write_buf);
+                self.pump(&mut write_buf, draining_since.is_none());
+            }
+            if let Some(since) = draining_since {
+                if self.in_flight.is_empty() || since.elapsed() >= RENEWAL_DRAIN {
+                    return close_gracefully(&mut writer, write_buf, Ended::RenewToken).await;
+                }
+            }
+            if self.shutdown.is_some() && (self.nothing_pending() || self.shutdown_due()) {
+                return close_gracefully(&mut writer, write_buf, Ended::Closed).await;
             }
 
             let reading = self.stalled_input.is_none();
@@ -363,6 +450,10 @@ impl Session {
                 () = tokio::time::sleep_until(next_tick) => {
                     next_tick = Instant::now() + TICK;
                     self.expire_deadlines();
+                    if draining_since.is_none() && Instant::now() >= established.renew_at {
+                        tracing::debug!(in_flight = self.in_flight.len(), "token renewal due, draining");
+                        draining_since = Some(Instant::now());
+                    }
                 }
             }
         }
@@ -392,16 +483,16 @@ impl Session {
     ) -> std::result::Result<(), String> {
         match packet {
             Packet::PubAck(packet_id) => {
-                let outbound = self
+                let entry = self
                     .packet_index
                     .remove(&packet_id)
                     .and_then(|seq| self.in_flight.remove(&seq));
-                if let Some(outbound) = outbound {
+                if let Some(entry) = entry {
                     self.cx
                         .counters
                         .acknowledged
                         .fetch_add(1, Ordering::Relaxed);
-                    let _ = outbound.done.send(Ok(()));
+                    let _ = entry.outbound.done.send(Ok(()));
                 }
             }
             Packet::SubAck(ack) => {
@@ -417,7 +508,7 @@ impl Session {
                     return Err("edgeHub refused a subscription".into());
                 }
                 if !self.ready {
-                    self.on_ready();
+                    self.on_ready(write_buf);
                 }
             }
             Packet::PingResp => {}
@@ -428,11 +519,45 @@ impl Session {
         Ok(())
     }
 
-    /// The first SUBACK of the connection: let queued work flow.
-    fn on_ready(&mut self) {
+    /// The first SUBACK of a connection: replay what the last connection left
+    /// unfinished, then let queued work flow.
+    fn on_ready(&mut self, write_buf: &mut BytesMut) {
         self.ready = true;
+        for entry in self.in_flight.values() {
+            self.cx
+                .counters
+                .retransmitted
+                .fetch_add(1, Ordering::Relaxed);
+            encode_publish(
+                &entry.outbound.topic,
+                entry.outbound.message.payload.clone(),
+                QoS::AtLeastOnce,
+                entry.packet_id,
+                true,
+                write_buf,
+            );
+        }
+        // Requests the last connection never answered are asked again.
+        // Reconciliation reads are dropped: a fresh one is queued below.
+        self.twin_queued.retain(|entry| !entry.reconcile);
+        let waiting: Vec<_> = self
+            .twin_waiting
+            .drain()
+            .map(|(_, entry)| entry)
+            .filter(|entry| !entry.reconcile)
+            .collect();
+        for entry in waiting.into_iter().rev() {
+            self.twin_queued.push_front(entry);
+        }
+        if self.desired.is_some() {
+            self.desired_resync = true;
+        }
         self.cx.state.send_replace(ConnectionState::Connected);
-        tracing::info!(epoch = self.epoch, "connected to edgeHub");
+        tracing::info!(
+            epoch = self.epoch,
+            replayed = self.in_flight.len(),
+            "connected to edgeHub"
+        );
     }
 
     fn handle_publish(&mut self, publish: Publish, write_buf: &mut BytesMut) {
@@ -689,7 +814,7 @@ impl Session {
     }
 
     /// Moves queued twin requests and messages onto the wire.
-    fn pump(&mut self, write_buf: &mut BytesMut) {
+    fn pump(&mut self, write_buf: &mut BytesMut, send_messages: bool) {
         while write_buf.len() < WRITE_HIGH_WATER {
             let Some(entry) = self.twin_queued.pop_front() else {
                 break;
@@ -703,8 +828,9 @@ impl Session {
             encode_publish(&topic, payload, QoS::AtMostOnce, 0, false, write_buf);
             self.twin_waiting.insert(entry.request_id.clone(), entry);
         }
-        // The window counts packet ids on the wire.
-        while self.packet_index.len() < self.options().max_in_flight
+        // The window counts packet ids on the wire, timed-out sends included.
+        while send_messages
+            && self.packet_index.len() < self.options().max_in_flight
             && write_buf.len() < WRITE_HIGH_WATER
         {
             let Some(outbound) = self.queued.pop_front() else {
@@ -722,7 +848,13 @@ impl Session {
             let seq = self.next_seq;
             self.next_seq += 1;
             self.packet_index.insert(packet_id, seq);
-            self.in_flight.insert(seq, outbound);
+            self.in_flight.insert(
+                seq,
+                InFlight {
+                    outbound,
+                    packet_id,
+                },
+            );
         }
     }
 
@@ -813,12 +945,65 @@ impl Session {
                 self.desired_resync = true;
                 self.new_filters.push(topic::DESIRED_UPDATES.to_owned());
             }
+            Command::Shutdown { deadline, reply } => {
+                self.cx.send_capacity.close();
+                self.shutdown = Some((deadline, reply));
+            }
         }
         true
     }
 
     fn expire_deadlines(&mut self) {
         let now = Instant::now();
+        let send_timeout = self.options().send_timeout.unwrap_or_default();
+        let mut expired = 0;
+        let mut index = 0;
+        while index < self.queued.len() {
+            if self.queued[index]
+                .deadline
+                .is_some_and(|deadline| now >= deadline)
+            {
+                if let Some(outbound) = self.queued.remove(index) {
+                    let _ = outbound.done.send(Err(Error::Timeout {
+                        operation: "send",
+                        after: send_timeout,
+                    }));
+                    expired += 1;
+                }
+            } else {
+                index += 1;
+            }
+        }
+        let late: Vec<u64> = self
+            .in_flight
+            .iter()
+            .filter(|(_, entry)| {
+                entry
+                    .outbound
+                    .deadline
+                    .is_some_and(|deadline| now >= deadline)
+            })
+            .map(|(seq, _)| *seq)
+            .collect();
+        for seq in late {
+            if let Some(entry) = self.in_flight.remove(&seq) {
+                // edgeHub may still store it. Its packet id stays in
+                // `packet_index` until edgeHub acknowledges it or the
+                // connection ends, so a late PUBACK is ignored instead of
+                // completing another message that reused the id.
+                let _ = entry.outbound.done.send(Err(Error::Timeout {
+                    operation: "send",
+                    after: send_timeout,
+                }));
+                expired += 1;
+            }
+        }
+        if expired > 0 {
+            self.cx
+                .counters
+                .timed_out
+                .fetch_add(expired, Ordering::Relaxed);
+        }
         let timeout = self.options().operation_timeout;
         let (late, kept): (Vec<_>, Vec<_>) = self
             .twin_queued
@@ -853,15 +1038,58 @@ impl Session {
         }
     }
 
-    /// Fails what is left.
+    /// Clears per-connection state after a connection ends.
+    fn end_connection(&mut self) {
+        self.ready = false;
+        // Ids of timed-out sends are free again: edgeHub acknowledges QoS 1
+        // publishes per connection and will not answer the old ones.
+        let in_flight = &self.in_flight;
+        self.packet_index
+            .retain(|_, seq| in_flight.contains_key(seq));
+        self.input_acks.clear();
+        self.acks_dirty = false;
+        self.stalled_input = None;
+        self.method_responses.clear();
+    }
+
+    fn nothing_pending(&self) -> bool {
+        self.queued.is_empty()
+            && self.in_flight.is_empty()
+            && self
+                .twin_queued
+                .iter()
+                .chain(self.twin_waiting.values())
+                .all(|entry| entry.reconcile)
+    }
+
+    fn shutdown_due(&self) -> bool {
+        self.shutdown
+            .as_ref()
+            .is_some_and(|(deadline, _)| Instant::now() >= *deadline)
+    }
+
+    fn should_stop(&self) -> bool {
+        self.shutdown.is_some() && (self.nothing_pending() || self.shutdown_due())
+    }
+
+    /// Fails what is left and answers a pending shutdown.
     fn finish(&mut self) {
         self.cx.send_capacity.close();
         self.cx.input_capacity.close();
-        for (_, outbound) in std::mem::take(&mut self.in_flight) {
-            let _ = outbound.done.send(Err(Error::Closed));
+        let mut report = ShutdownReport::default();
+        for (_, entry) in std::mem::take(&mut self.in_flight) {
+            let _ = entry.outbound.done.send(Err(Error::Closed));
+            report.unconfirmed.push(OutputMessage {
+                output: entry.outbound.output,
+                message: entry.outbound.message,
+            });
         }
         for outbound in self.queued.drain(..) {
             let _ = outbound.done.send(Err(Error::Closed));
+            report.unsent.push(OutputMessage {
+                output: outbound.output,
+                message: outbound.message,
+            });
         }
         for entry in self
             .twin_queued
@@ -871,6 +1099,9 @@ impl Session {
             let _ = entry.request.done.send(Err(Error::Closed));
         }
         self.cx.state.send_replace(ConnectionState::Closed);
+        if let Some((_, reply)) = self.shutdown.take() {
+            let _ = reply.send(report);
+        }
     }
 
     fn allocate_packet_id(&mut self) -> u16 {
@@ -911,6 +1142,7 @@ impl Connector {
         let trust_bundle = self.workload.trust_bundle().await?;
         let config = tls::client_config(&trust_bundle)?;
         let token = sas::issue(env, &self.workload, self.options.token_ttl).await?;
+        let issued = Instant::now();
 
         let host = env.gateway_hostname.as_str();
         let port = self.options.gateway_port;
@@ -960,9 +1192,11 @@ impl Connector {
                     code: ConnectReturnCode::Accepted,
                     ..
                 })) => {
+                    let ttl = self.options.token_ttl.mul_f64(RENEW_AT_FRACTION);
                     return Ok(Established {
                         stream,
                         leftover: read_buf,
+                        renew_at: issued + ttl,
                     });
                 }
                 Some(Packet::ConnAck(ConnAck { code, .. })) => {
