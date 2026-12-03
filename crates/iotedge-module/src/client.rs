@@ -2,18 +2,28 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use bytes::Bytes;
+use serde::Serialize;
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio::time::Instant;
 
 use crate::capacity::{Capacity, QueueLimits, Reservation, ReserveError};
 use crate::config::EdgeEnvironment;
+use crate::input::InputStream;
+use crate::invoke::Invoker;
 use crate::message::Message;
+use crate::method::{MethodInvocation, MethodResult, MethodStream};
 use crate::mqtt::topic::{self, Topics};
-use crate::session::{Command, Connector, Counters, Outbound, Session, SessionContext};
+use crate::session::{
+    Command, Connector, Counters, Outbound, Session, SessionContext, TwinOp, TwinRequest,
+    TwinResponse,
+};
+use crate::twin::{DesiredStream, Twin};
 use crate::workload::WorkloadClient;
 use crate::{Error, Result};
 
@@ -30,8 +40,21 @@ pub struct ClientOptions {
     /// edgeHub. When reached, [`ModuleClient::send_output`] and
     /// [`ModuleClient::queue_output`] wait for space.
     pub send_queue: QueueLimits,
+    /// Limits on input messages delivered to the application and not yet
+    /// dropped. When reached, the client stops reading from edgeHub until the
+    /// application catches up, and TCP flow control slows edgeHub down.
+    ///
+    /// edgeHub sends one input at a time and waits for its acknowledgement,
+    /// so with edgeHub the limit is reached only when the application holds
+    /// messages past edgeHub's ack timeout and edgeHub sends them again. MQTT
+    /// has one stream per connection: while reading is paused, the
+    /// acknowledgements of sent messages, twin responses and method calls
+    /// wait too. Process inputs promptly, or move them to your own queue.
+    pub input_queue: QueueLimits,
     /// Messages written to edgeHub and not yet acknowledged (default 16).
     pub max_in_flight: usize,
+    /// Deadline for twin reads and reported property updates (default 60 s).
+    pub operation_timeout: Duration,
     /// MQTT keep-alive (default 60 s). A dead connection is detected within
     /// twice this time.
     pub keep_alive: Duration,
@@ -39,21 +62,31 @@ pub struct ClientOptions {
     pub token_ttl: Duration,
     /// Deadline for one connection attempt, TLS and MQTT included (default 30 s).
     pub connect_timeout: Duration,
+    /// Method calls waiting for the application; more are answered with 503 (default 16).
+    pub method_queue: usize,
     /// Deadline for one workload API call (default 10 s).
     pub workload_timeout: Duration,
     pub(crate) gateway_port: u16,
+    pub(crate) method_port: u16,
 }
 
 impl Default for ClientOptions {
     fn default() -> Self {
         Self {
             send_queue: QueueLimits::default(),
+            input_queue: QueueLimits {
+                max_messages: 100,
+                max_bytes: 4 * 1024 * 1024,
+            },
             max_in_flight: 16,
+            operation_timeout: Duration::from_secs(60),
             keep_alive: Duration::from_secs(60),
             token_ttl: Duration::from_secs(3600),
             connect_timeout: Duration::from_secs(30),
+            method_queue: 16,
             workload_timeout: Duration::from_secs(10),
             gateway_port: 8883,
+            method_port: 443,
         }
     }
 }
@@ -65,10 +98,12 @@ impl ClientOptions {
         if !(1..=1024).contains(&self.max_in_flight) {
             return invalid("max_in_flight must be between 1 and 1024");
         }
-        if self.send_queue.max_messages == 0 {
+        if self.send_queue.max_messages == 0 || self.input_queue.max_messages == 0 {
             return invalid("queue limits must allow at least one message");
         }
-        if self.send_queue.max_bytes < MAX_MESSAGE_SIZE {
+        if self.send_queue.max_bytes < MAX_MESSAGE_SIZE
+            || self.input_queue.max_bytes < MAX_MESSAGE_SIZE
+        {
             return invalid("queue byte limits must hold at least one 256 KB message");
         }
         if self.keep_alive < Duration::from_secs(5)
@@ -78,6 +113,9 @@ impl ClientOptions {
         }
         if self.token_ttl < Duration::from_secs(5) {
             return invalid("token_ttl must be at least 5 s");
+        }
+        if self.method_queue == 0 {
+            return invalid("method_queue must be at least 1");
         }
         Ok(())
     }
@@ -89,7 +127,7 @@ impl ClientOptions {
 pub enum ConnectionState {
     /// Opening a connection.
     Connecting,
-    /// Connected to edgeHub.
+    /// Connected and subscribed.
     Connected,
     /// The connection ended or could not be opened, or every handle was
     /// dropped. The client is done.
@@ -104,6 +142,8 @@ pub struct Stats {
     pub connects: u64,
     /// Messages acknowledged by edgeHub.
     pub acknowledged: u64,
+    /// Input messages received.
+    pub inputs_received: u64,
     /// Messages queued or in flight.
     pub queued_messages: usize,
     /// Bytes queued or in flight.
@@ -144,9 +184,18 @@ struct Inner {
     commands: mpsc::UnboundedSender<Command>,
     env: Arc<EdgeEnvironment>,
     topics: Topics,
+    options: ClientOptions,
     send_capacity: Capacity,
     counters: Arc<Counters>,
     state: watch::Receiver<ConnectionState>,
+    invoker: Invoker,
+    taken: Mutex<[bool; 3]>,
+}
+
+enum Feature {
+    Inputs = 0,
+    Methods = 1,
+    Desired = 2,
 }
 
 impl ModuleClient {
@@ -171,6 +220,7 @@ impl ModuleClient {
         let workload = WorkloadClient::new(&env, options.workload_timeout);
         let topics = Topics::new(&env.device_id, &env.module_id);
         let send_capacity = Capacity::new(options.send_queue);
+        let input_capacity = Capacity::new(options.input_queue);
         let counters = Arc::new(Counters::default());
         let (state_tx, state) = watch::channel(ConnectionState::Connecting);
         let (commands, receiver) = mpsc::unbounded_channel();
@@ -178,23 +228,34 @@ impl ModuleClient {
         let context = SessionContext {
             connector: Arc::new(Connector {
                 env: Arc::clone(&env),
-                workload,
-                options,
+                workload: workload.clone(),
+                options: options.clone(),
             }),
+            topics: topics.clone(),
             send_capacity: send_capacity.clone(),
+            input_capacity,
             counters: Arc::clone(&counters),
             state: state_tx,
+            commands_tx: commands.downgrade(),
         };
         runtime.spawn(Session::new(context, receiver).run());
 
+        let invoker = Invoker {
+            env: Arc::clone(&env),
+            workload,
+            port: options.method_port,
+        };
         Ok(Self {
             inner: Arc::new(Inner {
                 commands,
                 env,
                 topics,
+                options,
                 send_capacity,
                 counters,
                 state,
+                invoker,
+                taken: Mutex::new([false; 3]),
             }),
         })
     }
@@ -258,6 +319,95 @@ impl ModuleClient {
         Delivery { receiver }
     }
 
+    /// Reads the full module twin.
+    pub async fn twin(&self) -> Result<Twin> {
+        let response = self.twin_request(TwinOp::Get).await?;
+        if response.status != 200 {
+            return Err(Error::TwinStatus {
+                status: response.status,
+            });
+        }
+        let mut document: serde_json::Value = serde_json::from_slice(&response.body)?;
+        let mut take = |key: &str| {
+            document
+                .get_mut(key)
+                .map_or_else(|| serde_json::json!({}), serde_json::Value::take)
+        };
+        Ok(Twin {
+            desired: take("desired"),
+            reported: take("reported"),
+        })
+    }
+
+    /// Patches the reported properties. Returns the new reported version when
+    /// edgeHub provides it (edgeHub answers locally and usually does not).
+    pub async fn update_reported<T: Serialize + ?Sized>(&self, patch: &T) -> Result<Option<i64>> {
+        let body = Bytes::from(serde_json::to_vec(patch)?);
+        let response = self.twin_request(TwinOp::PatchReported(body)).await?;
+        if !(200..300).contains(&response.status) {
+            return Err(Error::TwinStatus {
+                status: response.status,
+            });
+        }
+        Ok(response.version)
+    }
+
+    async fn twin_request(&self, op: TwinOp) -> Result<TwinResponse> {
+        let (done, receiver) = oneshot::channel();
+        let deadline = Instant::now() + self.inner.options.operation_timeout;
+        self.command(Command::Twin(TwinRequest { op, deadline, done }))?;
+        receiver.await.unwrap_or(Err(Error::Closed))
+    }
+
+    /// Starts receiving messages routed to this module's inputs. Can be
+    /// called once per client.
+    pub fn inputs(&self) -> Result<InputStream> {
+        self.take(Feature::Inputs, "inputs")?;
+        let (sender, receiver) = mpsc::unbounded_channel();
+        self.command(Command::EnableInputs(sender))?;
+        Ok(InputStream { receiver })
+    }
+
+    /// Starts receiving direct method calls. Can be called once per client.
+    /// Until then, calls are answered with 501.
+    pub fn direct_methods(&self) -> Result<MethodStream> {
+        self.take(Feature::Methods, "direct methods")?;
+        let (sender, receiver) = mpsc::channel(self.inner.options.method_queue);
+        self.command(Command::EnableMethods(sender))?;
+        Ok(MethodStream { receiver })
+    }
+
+    /// Starts following the desired properties. The stream begins with the
+    /// full document. Can be called once per client.
+    pub fn desired_properties(&self) -> Result<DesiredStream> {
+        self.take(Feature::Desired, "desired properties")?;
+        let (sender, receiver) = mpsc::channel(8);
+        self.command(Command::EnableDesired(sender))?;
+        Ok(DesiredStream { receiver })
+    }
+
+    /// Invokes a direct method on another module of this device, through edgeHub.
+    pub async fn invoke_module_method(
+        &self,
+        device_id: &str,
+        module_id: &str,
+        invocation: &MethodInvocation,
+    ) -> Result<MethodResult> {
+        self.inner
+            .invoker
+            .invoke(device_id, Some(module_id), invocation)
+            .await
+    }
+
+    /// Invokes a direct method on a downstream device, through edgeHub.
+    pub async fn invoke_device_method(
+        &self,
+        device_id: &str,
+        invocation: &MethodInvocation,
+    ) -> Result<MethodResult> {
+        self.inner.invoker.invoke(device_id, None, invocation).await
+    }
+
     /// Watches the connection state.
     #[must_use]
     pub fn connection_state(&self) -> watch::Receiver<ConnectionState> {
@@ -286,6 +436,7 @@ impl ModuleClient {
         Stats {
             connects: counters.connects.load(Ordering::Relaxed),
             acknowledged: counters.acknowledged.load(Ordering::Relaxed),
+            inputs_received: counters.inputs_received.load(Ordering::Relaxed),
             queued_messages,
             queued_bytes,
         }
@@ -295,6 +446,26 @@ impl ModuleClient {
     #[must_use]
     pub fn environment(&self) -> &EdgeEnvironment {
         &self.inner.env
+    }
+
+    fn command(&self, command: Command) -> Result<()> {
+        self.inner.commands.send(command).map_err(|_| Error::Closed)
+    }
+
+    fn take(&self, feature: Feature, what: &str) -> Result<()> {
+        let mut taken = self
+            .inner
+            .taken
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let slot = &mut taken[feature as usize];
+        if *slot {
+            return Err(Error::Environment(format!(
+                "{what} are already being received by another stream"
+            )));
+        }
+        *slot = true;
+        Ok(())
     }
 }
 

@@ -9,7 +9,7 @@ use serde_json::json;
 use tokio::time::timeout;
 
 use crate::testkit::{DEVICE, FakeEdgeHub, MODULE, WAIT};
-use crate::{Error, Message, ModuleClient};
+use crate::{Error, Message, MethodInvocation, ModuleClient, QueueLimits, UpdateKind};
 
 const SHORT: Duration = Duration::from_millis(300);
 
@@ -68,6 +68,7 @@ async fn connects_with_the_module_identity_from_the_workload_api() {
             .iter()
             .any(|r| r.method == "POST" && r.path.contains("/genid/1234/sign?"))
     );
+    assert!(hub.subscriptions()[0].contains(&"$iothub/twin/res/#".to_owned()));
 }
 
 #[tokio::test]
@@ -152,4 +153,251 @@ async fn invalid_messages_are_rejected_before_queueing() {
     let error = client.send_output("a/b", reading(1)).await.unwrap_err();
     assert!(error.to_string().contains("invalid output name"), "{error}");
     assert_eq!(client.stats().queued_messages, 0);
+}
+
+// Inputs ----------------------------------------------------------------------------
+
+#[tokio::test]
+async fn inputs_carry_properties_and_are_acknowledged_when_dropped() {
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    let mut inputs = client.inputs().unwrap();
+    connected(&hub, &client).await;
+
+    let properties = [
+        ("$.cid", "c-9"),
+        ("$.ct", "application/json"),
+        ("priority", "high"),
+    ];
+    let packet_id = hub.send_input("commands", &properties, br#"{"cmd":"stop"}"#);
+    let input = timeout(WAIT, inputs.recv()).await.unwrap().unwrap();
+    assert_eq!(input.input_name(), "commands");
+    assert_eq!(input.message().property("priority"), Some("high"));
+    assert_eq!(input.message().correlation_id(), Some("c-9"));
+    assert_eq!(input.message().content_type(), Some("application/json"));
+    assert_eq!(input.message().payload(), br#"{"cmd":"stop"}"#);
+
+    tokio::time::sleep(SHORT).await;
+    assert!(
+        hub.input_acks().is_empty(),
+        "acknowledged before the application was done"
+    );
+    drop(input);
+    assert_eq!(hub.wait_input_acks(1).await, [packet_id]);
+}
+
+#[tokio::test]
+async fn input_acknowledgements_leave_in_arrival_order() {
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    let mut inputs = client.inputs().unwrap();
+    connected(&hub, &client).await;
+
+    let first_id = hub.send_input("commands", &[], b"1");
+    let second_id = hub.send_input("commands", &[], b"2");
+    let first = timeout(WAIT, inputs.recv()).await.unwrap().unwrap();
+    let second = timeout(WAIT, inputs.recv()).await.unwrap().unwrap();
+
+    drop(second);
+    tokio::time::sleep(SHORT).await;
+    assert!(
+        hub.input_acks().is_empty(),
+        "MQTT 3.1.1 requires acknowledgements in arrival order"
+    );
+    first.complete();
+    assert_eq!(hub.wait_input_acks(2).await, [first_id, second_id]);
+}
+
+#[tokio::test]
+async fn a_full_input_queue_pauses_reading_until_the_application_catches_up() {
+    let hub = FakeEdgeHub::start().await;
+    let mut options = hub.options();
+    options.input_queue = QueueLimits {
+        max_messages: 1,
+        max_bytes: 1024 * 1024,
+    };
+    let client = hub.client_with(options);
+    let mut inputs = client.inputs().unwrap();
+    connected(&hub, &client).await;
+
+    hub.send_input("commands", &[], b"1");
+    hub.send_input("commands", &[], b"2");
+    let first = timeout(WAIT, inputs.recv()).await.unwrap().unwrap();
+    assert!(
+        timeout(SHORT, inputs.recv()).await.is_err(),
+        "the limit allows one message at a time"
+    );
+
+    drop(first);
+    let second = timeout(WAIT, inputs.recv()).await.unwrap().unwrap();
+    assert_eq!(second.message().payload(), b"2");
+}
+
+// Twin ------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn reads_the_twin_and_patches_reported_properties() {
+    let hub = FakeEdgeHub::start().await;
+    hub.update_desired(&json!({ "samplingIntervalMs": 2000 }));
+    let client = hub.client();
+
+    let twin = client.twin().await.unwrap();
+    assert_eq!(twin.desired["samplingIntervalMs"], 2000);
+    assert_eq!(twin.desired_version(), Some(2));
+
+    let patch = json!({ "samplingIntervalMs": { "value": 2000, "desiredVersion": 2, "status": "applied" } });
+    assert_eq!(
+        client.update_reported(&patch).await.unwrap(),
+        None,
+        "edgeHub does not return the reported version"
+    );
+    assert_eq!(hub.reported()["samplingIntervalMs"]["status"], "applied");
+}
+
+#[tokio::test]
+async fn desired_updates_start_with_the_full_document_then_follow_patches() {
+    let hub = FakeEdgeHub::start().await;
+    hub.update_desired(&json!({ "samplingIntervalMs": 1000 }));
+    let client = hub.client();
+    let mut desired = client.desired_properties().unwrap();
+
+    let full = timeout(WAIT, desired.recv()).await.unwrap().unwrap();
+    assert_eq!((full.kind, full.version), (UpdateKind::Full, 2));
+    assert_eq!(full.properties["samplingIntervalMs"], 1000);
+
+    hub.update_desired(&json!({ "samplingIntervalMs": 500 }));
+    let patch = timeout(WAIT, desired.recv()).await.unwrap().unwrap();
+    assert_eq!((patch.kind, patch.version), (UpdateKind::Patch, 3));
+    assert_eq!(patch.properties["samplingIntervalMs"], 500);
+}
+
+#[tokio::test]
+async fn a_missed_patch_is_repaired_with_a_full_read() {
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    let mut desired = client.desired_properties().unwrap();
+    assert_eq!(
+        timeout(WAIT, desired.recv())
+            .await
+            .unwrap()
+            .unwrap()
+            .version,
+        1
+    );
+
+    hub.update_desired_silently(&json!({ "a": 1 }));
+    hub.update_desired(&json!({ "b": 2 }));
+
+    let update = timeout(WAIT, desired.recv()).await.unwrap().unwrap();
+    assert_eq!(
+        (update.kind, update.version),
+        (UpdateKind::Full, 3),
+        "version 2 was skipped"
+    );
+    assert_eq!(
+        (
+            update.properties["a"].clone(),
+            update.properties["b"].clone()
+        ),
+        (json!(1), json!(2))
+    );
+}
+
+// Direct methods ----------------------------------------------------------------------
+
+#[tokio::test]
+async fn answers_direct_methods() {
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    let mut methods = client.direct_methods().unwrap();
+    connected(&hub, &client).await;
+
+    let handler = async {
+        let call = timeout(WAIT, methods.recv()).await.unwrap().unwrap();
+        assert_eq!(call.name(), "getSnapshot");
+        assert_eq!(
+            call.payload_json::<serde_json::Value>().unwrap(),
+            json!({ "verbose": true })
+        );
+        call.respond(200, &json!({ "sequence": 7 })).unwrap();
+    };
+    let request = json!({ "verbose": true });
+    let ((status, payload), ()) = tokio::join!(hub.call_method("getSnapshot", &request), handler);
+    assert_eq!((status, payload), (200, json!({ "sequence": 7 })));
+}
+
+#[tokio::test]
+async fn a_dropped_method_call_is_answered_with_500() {
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    let mut methods = client.direct_methods().unwrap();
+    connected(&hub, &client).await;
+
+    let handler = async { drop(timeout(WAIT, methods.recv()).await.unwrap().unwrap()) };
+    let request = json!(null);
+    let ((status, _), ()) = tokio::join!(hub.call_method("reset", &request), handler);
+    assert_eq!(status, 500);
+}
+
+#[tokio::test]
+async fn method_calls_after_the_stream_is_dropped_are_answered_with_501() {
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    drop(client.direct_methods().unwrap());
+    connected(&hub, &client).await;
+
+    let (status, body) = hub.call_method("reset", &json!(null)).await;
+    assert_eq!(status, 501);
+    assert!(
+        body["message"]
+            .as_str()
+            .unwrap()
+            .contains("stopped handling")
+    );
+}
+
+#[tokio::test]
+async fn invokes_a_method_on_another_module_through_edgehub() {
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    let invocation = MethodInvocation::new("ping")
+        .with_payload(&json!({ "n": 1 }))
+        .unwrap()
+        .with_response_timeout(Duration::from_secs(10));
+
+    let result = client
+        .invoke_module_method(DEVICE, "echo", &invocation)
+        .await
+        .unwrap();
+    assert_eq!(result.status, 200);
+    assert_eq!(
+        result.payload,
+        json!({ "method": "ping", "echo": { "n": 1 } })
+    );
+
+    let record = &hub.invocations()[0];
+    assert_eq!(
+        record.path,
+        format!("/twins/{DEVICE}/modules/echo/methods?api-version=2020-09-30")
+    );
+    assert_eq!(
+        record.caller.as_deref(),
+        Some(format!("{DEVICE}/{MODULE}").as_str())
+    );
+    assert_eq!(record.body["responseTimeoutInSeconds"], 10);
+}
+
+#[tokio::test]
+async fn invocation_errors_carry_the_edgehub_status() {
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    let error = client
+        .invoke_module_method(DEVICE, "missing", &MethodInvocation::new("ping"))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&error, Error::Invocation { status: 404, message } if message.contains("not found")),
+        "{error}"
+    );
+    assert!(!error.is_transient());
 }

@@ -10,12 +10,15 @@
 //! 1. Connect: fetch the trust bundle, sign a token through the workload API,
 //!    open TLS to the gateway, send CONNECT with `CleanSession = 0` (as the
 //!    Microsoft SDKs do).
-//! 2. Serve: move queued messages onto the wire within the in-flight limit.
+//! 2. Serve: subscribe to the enabled features, read the twin when desired
+//!    properties are followed, then move queued work onto the wire within the
+//!    in-flight limit.
 //! 3. When the connection ends, fail what is still pending and stop.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -24,11 +27,17 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 use tokio_rustls::client::TlsStream;
 
-use crate::capacity::{Capacity, Reservation};
-use crate::client::{ClientOptions, ConnectionState};
+use crate::capacity::{Capacity, Reservation, ReserveError};
+use crate::client::{ClientOptions, ConnectionState, MAX_MESSAGE_SIZE};
 use crate::config::EdgeEnvironment;
+use crate::input::InputMessage;
 use crate::message::Message;
-use crate::mqtt::codec::{self, ConnAck, Connect, ConnectReturnCode, Packet, Publish, QoS};
+use crate::method::MethodCall;
+use crate::mqtt::codec::{
+    self, ConnAck, Connect, ConnectReturnCode, Packet, Publish, QoS, Subscribe,
+};
+use crate::mqtt::topic::{self, Inbound, Topics};
+use crate::twin::{DesiredUpdate, UpdateKind};
 use crate::workload::WorkloadClient;
 use crate::{ConnectRefusal, Error, Result, sas, tls};
 
@@ -39,6 +48,8 @@ const MQTT_API_VERSION: &str = "2020-09-30";
 const MAX_INBOUND_PACKET: usize = 512 * 1024;
 /// Queued work stops moving onto the wire while this much is unwritten.
 const WRITE_HIGH_WATER: usize = 256 * 1024;
+/// Granularity of deadline checks.
+const TICK: Duration = Duration::from_millis(250);
 
 type Tls = TlsStream<TcpStream>;
 
@@ -53,6 +64,20 @@ const UNRESERVED: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUME
 /// Requests from client handles to the connection task.
 pub(crate) enum Command {
     Send(Box<Outbound>),
+    Twin(TwinRequest),
+    MethodResponse {
+        epoch: u64,
+        request_id: String,
+        status: i32,
+        payload: Bytes,
+    },
+    AckInput {
+        epoch: u64,
+        packet_id: u16,
+    },
+    EnableInputs(mpsc::UnboundedSender<InputMessage>),
+    EnableMethods(mpsc::Sender<MethodCall>),
+    EnableDesired(mpsc::Sender<DesiredUpdate>),
 }
 
 /// A message accepted for an output, waiting for edgeHub's acknowledgement.
@@ -66,11 +91,30 @@ pub(crate) struct Outbound {
     pub(crate) done: oneshot::Sender<Result<()>>,
 }
 
+pub(crate) enum TwinOp {
+    Get,
+    PatchReported(Bytes),
+}
+
+pub(crate) struct TwinRequest {
+    pub(crate) op: TwinOp,
+    pub(crate) deadline: Instant,
+    pub(crate) done: oneshot::Sender<Result<TwinResponse>>,
+}
+
+#[derive(Debug)]
+pub(crate) struct TwinResponse {
+    pub(crate) status: u16,
+    pub(crate) version: Option<i64>,
+    pub(crate) body: Bytes,
+}
+
 /// Counters behind `ModuleClient::stats`.
 #[derive(Debug, Default)]
 pub(crate) struct Counters {
     pub(crate) connects: AtomicU64,
     pub(crate) acknowledged: AtomicU64,
+    pub(crate) inputs_received: AtomicU64,
 }
 
 /// Opens authenticated connections. Owns everything it needs so a connection
@@ -84,9 +128,12 @@ pub(crate) struct Connector {
 /// Everything the task needs that does not change between connections.
 pub(crate) struct SessionContext {
     pub(crate) connector: Arc<Connector>,
+    pub(crate) topics: Topics,
     pub(crate) send_capacity: Capacity,
+    pub(crate) input_capacity: Capacity,
     pub(crate) counters: Arc<Counters>,
     pub(crate) state: watch::Sender<ConnectionState>,
+    pub(crate) commands_tx: mpsc::WeakUnboundedSender<Command>,
 }
 
 /// Why a connection ended.
@@ -101,6 +148,28 @@ struct Established {
     leftover: BytesMut,
 }
 
+struct TwinEntry {
+    request: TwinRequest,
+    request_id: String,
+    /// A read issued by the task to reconcile desired properties.
+    reconcile: bool,
+}
+
+struct StalledInput {
+    input_name: String,
+    message: Message,
+    packet_id: u16,
+    qos: QoS,
+}
+
+impl StalledInput {
+    /// Bytes charged against the input limit. edgeHub caps messages at
+    /// 256 KB and the limit is at least that, so a reservation always fits.
+    fn charge(&self) -> usize {
+        self.message.payload.len().min(MAX_MESSAGE_SIZE)
+    }
+}
+
 pub(crate) struct Session {
     cx: SessionContext,
     commands: mpsc::UnboundedReceiver<Command>,
@@ -112,6 +181,32 @@ pub(crate) struct Session {
     packet_index: HashMap<u16, u64>,
     next_seq: u64,
     next_packet_id: u16,
+
+    twin_queued: VecDeque<TwinEntry>,
+    twin_waiting: HashMap<String, TwinEntry>,
+    next_request_id: u64,
+    /// Method responses waiting to be written. Dropped when a connection
+    /// ends: the call they answer belonged to that connection.
+    method_responses: VecDeque<(String, Bytes)>,
+
+    inputs: Option<mpsc::UnboundedSender<InputMessage>>,
+    methods: Option<mpsc::Sender<MethodCall>>,
+    desired: Option<mpsc::Sender<DesiredUpdate>>,
+    desired_version: Option<i64>,
+    desired_resync: bool,
+    /// Filters of features enabled while connected, not subscribed yet.
+    new_filters: Vec<String>,
+    subscribe_ids: Vec<u16>,
+
+    /// Connection number. Input acknowledgements from earlier connections are void.
+    epoch: u64,
+    ready: bool,
+    /// Inbound QoS 1 packet ids in arrival order and whether the application
+    /// is done with them. PUBACKs go out in this order (MQTT 3.1.1, 4.6).
+    input_acks: VecDeque<(u16, bool)>,
+    acks_dirty: bool,
+    /// An input waiting for capacity. Reading pauses until it is delivered.
+    stalled_input: Option<StalledInput>,
 }
 
 impl Session {
@@ -124,6 +219,22 @@ impl Session {
             packet_index: HashMap::new(),
             next_seq: 0,
             next_packet_id: 0,
+            twin_queued: VecDeque::new(),
+            twin_waiting: HashMap::new(),
+            next_request_id: 0,
+            method_responses: VecDeque::new(),
+            inputs: None,
+            methods: None,
+            desired: None,
+            desired_version: None,
+            desired_resync: false,
+            new_filters: Vec::new(),
+            subscribe_ids: Vec::new(),
+            epoch: 0,
+            ready: false,
+            input_acks: VecDeque::new(),
+            acks_dirty: false,
+            stalled_input: None,
         }
     }
 
@@ -135,11 +246,16 @@ impl Session {
         self.cx.state.send_replace(ConnectionState::Connecting);
         let attempt = Arc::clone(&self.cx.connector).connect();
         tokio::pin!(attempt);
+        let mut next_tick = Instant::now() + TICK;
         let outcome = loop {
             tokio::select! {
                 result = &mut attempt => break Some(result),
                 command = self.commands.recv() => {
                     if !self.accept(command) { break None; }
+                }
+                () = tokio::time::sleep_until(next_tick) => {
+                    next_tick = Instant::now() + TICK;
+                    self.expire_deadlines();
                 }
             }
         };
@@ -158,20 +274,38 @@ impl Session {
 
     /// Serves one established connection until it ends.
     async fn serve(&mut self, established: Established) -> Ended {
+        self.epoch += 1;
+        self.ready = false;
+        self.new_filters.clear();
+        self.subscribe_ids.clear();
         let (mut reader, mut writer) = tokio::io::split(established.stream);
         let mut read_buf = established.leftover;
         let mut write_buf = BytesMut::with_capacity(16 * 1024);
-        self.cx.state.send_replace(ConnectionState::Connected);
-        tracing::info!("connected to edgeHub");
+
+        // Subscribe first; queued work waits for the SUBACK so that twin
+        // responses and inputs have somewhere to arrive.
+        let filters = self.filters();
+        self.subscribe(filters, &mut write_buf);
 
         let keep_alive = self.options().keep_alive;
         let mut next_ping = Instant::now() + keep_alive;
+        let mut next_tick = Instant::now() + TICK;
         let mut awaiting_ping = false;
         let mut flushed = true;
 
         loop {
-            self.pump(&mut write_buf);
+            self.write_control(&mut write_buf);
+            if self.ready {
+                if self.desired_resync {
+                    self.desired_resync = false;
+                    self.queue_reconcile();
+                }
+                self.pump(&mut write_buf);
+            }
 
+            let reading = self.stalled_input.is_none();
+            let stalled_size = self.stalled_input.as_ref().map_or(0, StalledInput::charge);
+            let input_capacity = self.cx.input_capacity.clone();
             tokio::select! {
                 biased;
 
@@ -190,13 +324,24 @@ impl Session {
                         Err(error) => return Ended::Lost(format!("write to edgeHub failed: {error}")),
                     }
                 }
-                result = reader.read_buf(&mut read_buf) => {
+                result = reader.read_buf(&mut read_buf), if reading => {
                     match result {
                         Ok(0) => return Ended::Lost("edgeHub closed the connection".into()),
                         Ok(_) => awaiting_ping = false,
                         Err(error) => return Ended::Lost(format!("read from edgeHub failed: {error}")),
                     }
-                    if let Err(reason) = self.drain_packets(&mut read_buf) {
+                    if let Err(reason) = self.drain_packets(&mut read_buf, &mut write_buf) {
+                        return Ended::Lost(reason);
+                    }
+                }
+                reservation = input_capacity.reserve(stalled_size), if !reading => {
+                    let stalled = self.stalled_input.take();
+                    if let (Ok(reservation), Some(stalled)) = (reservation, stalled) {
+                        self.deliver_input(stalled, reservation, &mut write_buf);
+                    }
+                    // Otherwise the client is shutting down: the input stays
+                    // unacknowledged and edgeHub delivers it again later.
+                    if let Err(reason) = self.drain_packets(&mut read_buf, &mut write_buf) {
                         return Ended::Lost(reason);
                     }
                 }
@@ -206,22 +351,33 @@ impl Session {
                     }
                 }
                 () = tokio::time::sleep_until(next_ping) => {
-                    if awaiting_ping {
+                    // While reads are paused a PINGRESP cannot be seen, so
+                    // silence only means a dead connection while reading.
+                    if awaiting_ping && reading {
                         return Ended::Lost(format!("edgeHub did not answer a PINGREQ within {keep_alive:?}"));
                     }
                     encode(&Packet::PingReq, &mut write_buf);
                     awaiting_ping = true;
                     next_ping = Instant::now() + keep_alive;
                 }
+                () = tokio::time::sleep_until(next_tick) => {
+                    next_tick = Instant::now() + TICK;
+                    self.expire_deadlines();
+                }
             }
         }
     }
 
-    /// Decodes and handles every complete packet in `read_buf`.
-    fn drain_packets(&mut self, read_buf: &mut BytesMut) -> std::result::Result<(), String> {
-        loop {
+    /// Decodes and handles every complete packet in `read_buf`, stopping
+    /// early when an input has to wait for capacity.
+    fn drain_packets(
+        &mut self,
+        read_buf: &mut BytesMut,
+        write_buf: &mut BytesMut,
+    ) -> std::result::Result<(), String> {
+        while self.stalled_input.is_none() {
             match codec::decode(read_buf, MAX_INBOUND_PACKET) {
-                Ok(Some(packet)) => self.handle_packet(packet)?,
+                Ok(Some(packet)) => self.handle_packet(packet, write_buf)?,
                 Ok(None) => break,
                 Err(error) => return Err(format!("protocol error from edgeHub: {error}")),
             }
@@ -229,7 +385,11 @@ impl Session {
         Ok(())
     }
 
-    fn handle_packet(&mut self, packet: Packet) -> std::result::Result<(), String> {
+    fn handle_packet(
+        &mut self,
+        packet: Packet,
+        write_buf: &mut BytesMut,
+    ) -> std::result::Result<(), String> {
         match packet {
             Packet::PubAck(packet_id) => {
                 let outbound = self
@@ -244,15 +404,305 @@ impl Session {
                     let _ = outbound.done.send(Ok(()));
                 }
             }
+            Packet::SubAck(ack) => {
+                let Some(position) = self
+                    .subscribe_ids
+                    .iter()
+                    .position(|id| *id == ack.packet_id)
+                else {
+                    return Ok(());
+                };
+                self.subscribe_ids.swap_remove(position);
+                if ack.granted.iter().any(Option::is_none) {
+                    return Err("edgeHub refused a subscription".into());
+                }
+                if !self.ready {
+                    self.on_ready();
+                }
+            }
             Packet::PingResp => {}
+            Packet::Publish(publish) => self.handle_publish(publish, write_buf),
             Packet::Disconnect => return Err("edgeHub sent DISCONNECT".into()),
             other => return Err(format!("unexpected packet from edgeHub: {other:?}")),
         }
         Ok(())
     }
 
-    /// Moves queued messages onto the wire.
+    /// The first SUBACK of the connection: let queued work flow.
+    fn on_ready(&mut self) {
+        self.ready = true;
+        self.cx.state.send_replace(ConnectionState::Connected);
+        tracing::info!(epoch = self.epoch, "connected to edgeHub");
+    }
+
+    fn handle_publish(&mut self, publish: Publish, write_buf: &mut BytesMut) {
+        match self.cx.topics.classify(&publish.topic) {
+            Inbound::Input {
+                input_name,
+                mut message,
+            } => {
+                self.cx
+                    .counters
+                    .inputs_received
+                    .fetch_add(1, Ordering::Relaxed);
+                message.payload = publish.payload;
+                let stalled = StalledInput {
+                    input_name,
+                    message,
+                    packet_id: publish.packet_id,
+                    qos: publish.qos,
+                };
+                match self.cx.input_capacity.try_reserve(stalled.charge()) {
+                    Ok(reservation) => self.deliver_input(stalled, reservation, write_buf),
+                    Err(ReserveError::Closed) => {
+                        tracing::debug!(input = %stalled.input_name, "shutting down; leaving the input to edgeHub");
+                    }
+                    Err(_) => {
+                        tracing::debug!(input = %stalled.input_name, "input limit reached, pausing reads from edgeHub");
+                        self.stalled_input = Some(stalled);
+                    }
+                }
+            }
+            Inbound::TwinResponse {
+                status,
+                request_id,
+                version,
+            } => {
+                if let Some(entry) = self.twin_waiting.remove(&request_id) {
+                    let response = TwinResponse {
+                        status,
+                        version,
+                        body: publish.payload,
+                    };
+                    if entry.reconcile {
+                        self.reconcile(&response);
+                    }
+                    let _ = entry.request.done.send(Ok(response));
+                }
+            }
+            Inbound::DesiredUpdate { version } => {
+                self.handle_desired_patch(version, &publish.payload);
+            }
+            Inbound::MethodRequest {
+                method_name,
+                request_id,
+            } => {
+                self.handle_method(method_name, request_id, publish.payload);
+            }
+            Inbound::Unknown => {
+                tracing::debug!(topic = %publish.topic, "ignoring a publish on an unknown topic");
+                if publish.qos == QoS::AtLeastOnce {
+                    self.input_acks.push_back((publish.packet_id, true));
+                    self.release_acks(write_buf);
+                }
+            }
+        }
+    }
+
+    fn deliver_input(
+        &mut self,
+        stalled: StalledInput,
+        reservation: Reservation,
+        write_buf: &mut BytesMut,
+    ) {
+        let StalledInput {
+            input_name,
+            message,
+            packet_id,
+            qos,
+        } = stalled;
+        let at_least_once = qos == QoS::AtLeastOnce;
+        let Some(sink) = &self.inputs else {
+            // Nobody reads inputs: acknowledge so edgeHub does not redeliver forever.
+            if at_least_once {
+                self.input_acks.push_back((packet_id, true));
+                self.release_acks(write_buf);
+            }
+            return;
+        };
+        let ack = at_least_once.then_some((self.epoch, packet_id));
+        if at_least_once {
+            self.input_acks.push_back((packet_id, false));
+        }
+        let input = InputMessage::new(
+            input_name,
+            message,
+            ack,
+            self.cx.commands_tx.clone(),
+            reservation,
+        );
+        if sink.send(input).is_err() {
+            // The stream was dropped; the returned message acknowledges itself on drop.
+            self.inputs = None;
+        }
+    }
+
+    fn handle_method(&mut self, method_name: String, request_id: String, payload: Bytes) {
+        let Some(sink) = &self.methods else {
+            self.respond_now(
+                501,
+                "this module does not handle direct methods",
+                &request_id,
+            );
+            return;
+        };
+        let call = MethodCall::new(
+            method_name,
+            request_id,
+            payload,
+            self.epoch,
+            self.cx.commands_tx.clone(),
+        );
+        match sink.try_send(call) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Full(call)) => {
+                let request_id = call.disarm();
+                self.respond_now(
+                    503,
+                    "the module is busy: too many method calls are waiting",
+                    &request_id,
+                );
+            }
+            Err(mpsc::error::TrySendError::Closed(call)) => {
+                let request_id = call.disarm();
+                self.methods = None;
+                self.respond_now(
+                    501,
+                    "this module stopped handling direct methods",
+                    &request_id,
+                );
+            }
+        }
+    }
+
+    fn respond_now(&mut self, status: i32, message: &str, request_id: &str) {
+        let body = serde_json::json!({ "message": message }).to_string();
+        self.method_responses.push_back((
+            topic::method_response(status, request_id),
+            Bytes::from(body),
+        ));
+    }
+
+    fn handle_desired_patch(&mut self, version: Option<i64>, payload: &[u8]) {
+        if self.desired.is_none() {
+            return;
+        }
+        let Ok(properties) = serde_json::from_slice::<serde_json::Value>(payload) else {
+            tracing::warn!("desired properties patch is not JSON; reading the full twin instead");
+            self.desired_resync = true;
+            return;
+        };
+        let version = version.or_else(|| {
+            properties
+                .get("$version")
+                .and_then(serde_json::Value::as_i64)
+        });
+        match (self.desired_version, version) {
+            (Some(last), Some(v)) if v <= last => {}
+            (Some(last), Some(v)) if v == last + 1 => {
+                self.emit_desired(UpdateKind::Patch, v, properties);
+            }
+            // Before the first full read, after a gap, or without a version:
+            // only the full document is safe.
+            _ => self.desired_resync = true,
+        }
+    }
+
+    fn reconcile(&mut self, response: &TwinResponse) {
+        if response.status != 200 {
+            tracing::warn!(
+                status = response.status,
+                "twin read for reconciliation failed"
+            );
+            return;
+        }
+        let Ok(twin) = serde_json::from_slice::<serde_json::Value>(&response.body) else {
+            return;
+        };
+        let Some(desired) = twin.get("desired").cloned() else {
+            return;
+        };
+        let Some(version) = desired.get("$version").and_then(serde_json::Value::as_i64) else {
+            return;
+        };
+        if self.desired_version.is_none_or(|last| version > last) {
+            self.emit_desired(UpdateKind::Full, version, desired);
+        }
+    }
+
+    fn emit_desired(&mut self, kind: UpdateKind, version: i64, properties: serde_json::Value) {
+        let Some(sink) = &self.desired else { return };
+        match sink.try_send(DesiredUpdate {
+            kind,
+            version,
+            properties,
+        }) {
+            Ok(()) => self.desired_version = Some(version),
+            // The application is behind. Skip this update and send the full
+            // document once it catches up: bounded memory, no lost change.
+            Err(mpsc::error::TrySendError::Full(_)) => self.desired_resync = true,
+            Err(mpsc::error::TrySendError::Closed(_)) => self.desired = None,
+        }
+    }
+
+    fn queue_reconcile(&mut self) {
+        let Some(sink) = &self.desired else { return };
+        let in_progress = self
+            .twin_queued
+            .iter()
+            .chain(self.twin_waiting.values())
+            .any(|entry| entry.reconcile);
+        if in_progress || sink.capacity() == 0 {
+            // A read in progress may predate the change that asked for this
+            // one, and a full stream cannot take the result: try again once
+            // the read answers or the application catches up.
+            self.desired_resync = true;
+            return;
+        }
+        let (done, _) = oneshot::channel();
+        let deadline = Instant::now() + self.options().operation_timeout;
+        let request_id = self.allocate_request_id();
+        self.twin_queued.push_back(TwinEntry {
+            request: TwinRequest {
+                op: TwinOp::Get,
+                deadline,
+                done,
+            },
+            request_id,
+            reconcile: true,
+        });
+    }
+
+    /// Writes acknowledgements, method responses and new subscriptions.
+    fn write_control(&mut self, write_buf: &mut BytesMut) {
+        if self.acks_dirty {
+            self.acks_dirty = false;
+            self.release_acks(write_buf);
+        }
+        while let Some((topic, payload)) = self.method_responses.pop_front() {
+            encode_publish(&topic, payload, QoS::AtMostOnce, 0, false, write_buf);
+        }
+        if !self.new_filters.is_empty() {
+            let filters = std::mem::take(&mut self.new_filters);
+            self.subscribe(filters, write_buf);
+        }
+    }
+
+    /// Moves queued twin requests and messages onto the wire.
     fn pump(&mut self, write_buf: &mut BytesMut) {
+        while write_buf.len() < WRITE_HIGH_WATER {
+            let Some(entry) = self.twin_queued.pop_front() else {
+                break;
+            };
+            let (topic, payload) = match &entry.request.op {
+                TwinOp::Get => (topic::twin_get(&entry.request_id), Bytes::new()),
+                TwinOp::PatchReported(patch) => {
+                    (topic::twin_patch_reported(&entry.request_id), patch.clone())
+                }
+            };
+            encode_publish(&topic, payload, QoS::AtMostOnce, 0, false, write_buf);
+            self.twin_waiting.insert(entry.request_id.clone(), entry);
+        }
         // The window counts packet ids on the wire.
         while self.packet_index.len() < self.options().max_in_flight
             && write_buf.len() < WRITE_HIGH_WATER
@@ -276,23 +726,149 @@ impl Session {
         }
     }
 
+    fn release_acks(&mut self, write_buf: &mut BytesMut) {
+        while let Some(&(packet_id, true)) = self.input_acks.front() {
+            self.input_acks.pop_front();
+            encode(&Packet::PubAck(packet_id), write_buf);
+        }
+    }
+
+    fn subscribe(&mut self, filters: Vec<String>, write_buf: &mut BytesMut) {
+        let packet_id = self.allocate_packet_id();
+        self.subscribe_ids.push(packet_id);
+        let filters = filters
+            .into_iter()
+            .map(|filter| (filter, QoS::AtLeastOnce))
+            .collect();
+        encode(
+            &Packet::Subscribe(Subscribe { packet_id, filters }),
+            write_buf,
+        );
+    }
+
+    fn filters(&self) -> Vec<String> {
+        let mut filters = vec![topic::TWIN_RESPONSES.to_owned()];
+        if self.inputs.is_some() {
+            filters.push(self.cx.topics.inputs_filter().to_owned());
+        }
+        if self.methods.is_some() {
+            filters.push(topic::METHOD_REQUESTS.to_owned());
+        }
+        if self.desired.is_some() {
+            filters.push(topic::DESIRED_UPDATES.to_owned());
+        }
+        filters
+    }
+
     /// Applies a command. Returns false when every client handle is gone.
     fn accept(&mut self, command: Option<Command>) -> bool {
         let Some(command) = command else { return false };
         match command {
             Command::Send(outbound) => self.queued.push_back(*outbound),
+            Command::Twin(request) => {
+                let request_id = self.allocate_request_id();
+                self.twin_queued.push_back(TwinEntry {
+                    request,
+                    request_id,
+                    reconcile: false,
+                });
+            }
+            Command::MethodResponse {
+                epoch,
+                request_id,
+                status,
+                payload,
+            } => {
+                // A call from an earlier connection cannot be answered: its
+                // caller was told the module disconnected.
+                if epoch == self.epoch && self.ready {
+                    self.method_responses
+                        .push_back((topic::method_response(status, &request_id), payload));
+                }
+            }
+            Command::AckInput { epoch, packet_id } => {
+                if epoch == self.epoch {
+                    if let Some(entry) = self
+                        .input_acks
+                        .iter_mut()
+                        .find(|(id, done)| *id == packet_id && !*done)
+                    {
+                        entry.1 = true;
+                        self.acks_dirty = true;
+                    }
+                }
+            }
+            Command::EnableInputs(sink) => {
+                self.inputs = Some(sink);
+                self.new_filters
+                    .push(self.cx.topics.inputs_filter().to_owned());
+            }
+            Command::EnableMethods(sink) => {
+                self.methods = Some(sink);
+                self.new_filters.push(topic::METHOD_REQUESTS.to_owned());
+            }
+            Command::EnableDesired(sink) => {
+                self.desired = Some(sink);
+                self.desired_version = None;
+                self.desired_resync = true;
+                self.new_filters.push(topic::DESIRED_UPDATES.to_owned());
+            }
         }
         true
+    }
+
+    fn expire_deadlines(&mut self) {
+        let now = Instant::now();
+        let timeout = self.options().operation_timeout;
+        let (late, kept): (Vec<_>, Vec<_>) = self
+            .twin_queued
+            .drain(..)
+            .partition(|entry| now >= entry.request.deadline);
+        self.twin_queued = kept.into();
+        let late_ids: Vec<String> = self
+            .twin_waiting
+            .iter()
+            .filter(|(_, entry)| now >= entry.request.deadline)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let late = late.into_iter().chain(
+            late_ids
+                .iter()
+                .filter_map(|id| self.twin_waiting.remove(id)),
+        );
+        let mut retry_reconcile = false;
+        for entry in late {
+            if entry.reconcile {
+                retry_reconcile = true;
+            } else {
+                let _ = entry.request.done.send(Err(Error::Timeout {
+                    operation: "twin request",
+                    after: timeout,
+                }));
+            }
+        }
+        if retry_reconcile {
+            tracing::warn!("twin read for desired properties timed out; retrying");
+            self.desired_resync = true;
+        }
     }
 
     /// Fails what is left.
     fn finish(&mut self) {
         self.cx.send_capacity.close();
+        self.cx.input_capacity.close();
         for (_, outbound) in std::mem::take(&mut self.in_flight) {
             let _ = outbound.done.send(Err(Error::Closed));
         }
         for outbound in self.queued.drain(..) {
             let _ = outbound.done.send(Err(Error::Closed));
+        }
+        for entry in self
+            .twin_queued
+            .drain(..)
+            .chain(self.twin_waiting.drain().map(|(_, entry)| entry))
+        {
+            let _ = entry.request.done.send(Err(Error::Closed));
         }
         self.cx.state.send_replace(ConnectionState::Closed);
     }
@@ -301,10 +877,18 @@ impl Session {
         // The in-flight limit is far below 65 535, so a free id always exists.
         loop {
             self.next_packet_id = self.next_packet_id.wrapping_add(1);
-            if self.next_packet_id != 0 && !self.packet_index.contains_key(&self.next_packet_id) {
+            if self.next_packet_id != 0
+                && !self.packet_index.contains_key(&self.next_packet_id)
+                && !self.subscribe_ids.contains(&self.next_packet_id)
+            {
                 return self.next_packet_id;
             }
         }
+    }
+
+    fn allocate_request_id(&mut self) -> String {
+        self.next_request_id += 1;
+        format!("{:x}", self.next_request_id)
     }
 }
 
