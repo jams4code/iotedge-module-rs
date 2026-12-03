@@ -10,13 +10,23 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/jams4code/iotedge-module-rs"
 
 [workspace.dependencies]
+base64 = "0.22"
 bytes = "1"
 fastrand = "2"
+http-body-util = "0.1"
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 percent-encoding = "2.3"
+# rustls with the ring provider: no cmake or Go toolchain needed to cross-build
+# for linux/amd64 and linux/arm64. ring compiles C and assembly with `cc`.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-pki-types = { version = "1.12", features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 tokio = { version = "1.43", default-features = false }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
