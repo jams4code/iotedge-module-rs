@@ -12,3 +12,4 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Direct methods: `direct_methods`, and `invoke_module_method` / `invoke_device_method` through edgeHub.
 - Recovery: reconnect with backoff and jitter, token renewal, resubscription, re-send of unacknowledged messages.
 - Limits: send and input queues bounded by count and bytes, in-flight window, send timeout, `shutdown` with a report of undelivered messages.
+- `machine-telemetry` reference module with a Dockerfile for amd64 and arm64 and a deployment manifest.
