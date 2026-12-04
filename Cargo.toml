@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/iotedge-module", "samples/machine-telemetry"]
+members = [
+    "crates/iotedge-module",
+    "samples/interop-probe",
+    "samples/machine-telemetry",
+    "samples/simulated-temperature-sensor",
+]
 
 [workspace.package]
 version = "0.1.0"

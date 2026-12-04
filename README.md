@@ -63,9 +63,11 @@ The only native code is [ring](https://github.com/briansmith/ring), the rustls c
 |---|---|
 | [crates/iotedge-module](crates/iotedge-module) | The library |
 | [samples/machine-telemetry](samples/machine-telemetry) | Reference module |
+| [samples/simulated-temperature-sensor](samples/simulated-temperature-sensor) | Port of Microsoft's `SimulatedTemperatureSensor`, for the benchmark |
+| [samples/interop-probe](samples/interop-probe) | Records what crosses between this crate and Microsoft's C# modules |
 | [docs/design.md](docs/design.md) | Protocol, delivery semantics, limits, tests |
-| [docs/interop.md](docs/interop.md) | Tests against a real runtime and the Microsoft SDK |
-| [docs/benchmark.md](docs/benchmark.md) | Memory and CPU against the same module in C# |
+| [docs/interop.md](docs/interop.md) | Tests against a real runtime and Microsoft's own C# modules |
+| [docs/benchmark.md](docs/benchmark.md) | Memory and CPU against Microsoft's `SimulatedTemperatureSensor` |
 
 ## Contributing
 

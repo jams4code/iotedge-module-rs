@@ -1,6 +1,6 @@
 # Interoperability
 
-The unit and end-to-end tests run against fakes written from the runtime's source. This document covers the tests against the real thing: a stock IoT Edge runtime, a real IoT hub, and modules built on the Microsoft C# SDK.
+The unit and end-to-end tests run against fakes written from the runtime's source. This document covers the tests against the real thing: a stock IoT Edge runtime, a real IoT hub, and Microsoft's own C# modules.
 
 > **Status: pending.** No run on a real runtime has been recorded yet. Each result below stays "pending" until it has been run, and is then filled in with the date, versions and a link to the raw logs.
 
@@ -10,46 +10,62 @@ The unit and end-to-end tests run against fakes written from the runtime's sourc
 |---|---|
 | IoT Edge | 1.6 LTS (`aziot-edge`, `azureiotedge-agent:1.6`, `azureiotedge-hub:1.6`), default settings |
 | Host | Ubuntu 24.04, one amd64 and one arm64 machine |
-| Rust side | `machine-telemetry` and the `interop-probe` example, this repository |
-| C# side | `interop-peer`, .NET 8, Microsoft.Azure.Devices.Client 1.42.4, MQTT transport |
-| Cloud | An IoT hub; `az iot` extension for the hub-side checks |
+| Rust side | `simulated-temperature-sensor`, `machine-telemetry` and `interop-probe` from this repository, images from a tagged release |
+| C# side | Microsoft's modules, unmodified: `SimulatedTemperatureSensor` 1.6.8 from MCR, and `TemperatureFilter`, `DirectMethodSender` and `DirectMethodReceiver` from Azure/iotedge tag `1.6.8` (`test/modules`). All four run on .NET 10 with Microsoft.Azure.Devices.Client 1.43.2-edgeLts, set to MQTT over TCP. |
+| Cloud | An IoT hub on the free tier; `az iot` extension for the hub-side checks |
 
-The C# peer and the Rust probe are added in PR 5 under `interop/`. Both log every message, call and property they see, one JSON object per line, so a run can be compared field by field.
+Microsoft does not publish `TemperatureFilter`, `DirectMethodSender` and `DirectMethodReceiver` as images, so they are built from the tag with their own Dockerfiles. The build script and the deployment manifest are committed with the first run. Microsoft's `Relayer` is not used: run without Microsoft's TestResultCoordinator, it forwards the body and drops the properties, so it cannot carry the property checks.
 
-The deployment adds two modules and these routes to the reference manifest:
+The modules in the deployment:
+
+| Module | Image | Role |
+|---|---|---|
+| `rustSensor` | `simulated-temperature-sensor` (Rust) | Sends readings; answers `reset` |
+| `csharpSensor` | `azureiotedge-simulated-temperature-sensor:1.6.8` (C#) | The same, from Microsoft |
+| `TemperatureFilter` | Microsoft (C#) | Parses readings with Json.NET; passes on those above 25 °C with their properties and `MessageType: Alert` |
+| `DirectMethodSender` | Microsoft (C#) | Calls `reset` on `rustSensor` every 10 s (`TargetModuleId`, `DirectMethodName`) |
+| `DirectMethodReceiver` | Microsoft (C#) | Answers `HelloWorldMethod` with 200 |
+| `interopProbe` | `interop-probe` (Rust) | Records every message it receives; sends readings with escaped properties; calls `HelloWorldMethod` |
+| `machineTelemetry` | `machine-telemetry` (Rust) | Sender for the outage tests |
+
+And the routes:
 
 ```
-FROM /messages/modules/machine-telemetry/outputs/telemetry INTO $upstream
-FROM /messages/modules/machine-telemetry/outputs/telemetry INTO BrokeredEndpoint("/modules/interop-peer/inputs/fromRust")
-FROM /messages/modules/interop-peer/outputs/toRust INTO BrokeredEndpoint("/modules/interop-probe/inputs/fromCSharp")
+FROM /messages/modules/rustSensor/outputs/temperatureOutput INTO BrokeredEndpoint("/modules/TemperatureFilter/inputs/input1")
+FROM /messages/modules/interopProbe/outputs/probe INTO BrokeredEndpoint("/modules/TemperatureFilter/inputs/input1")
+FROM /messages/modules/TemperatureFilter/outputs/alertOutput INTO BrokeredEndpoint("/modules/interopProbe/inputs/fromFilter")
+FROM /messages/modules/csharpSensor/outputs/temperatureOutput INTO BrokeredEndpoint("/modules/interopProbe/inputs/fromCSharpSensor")
 ```
+
+Nothing goes upstream except in I9 and O1: the free tier accepts 8,000 messages a day.
 
 ## Scenarios
 
 | # | Scenario | Pass when | amd64 | arm64 |
 |---|---|---|---|---|
-| I1 | Rust module starts, connects with the runtime identity | `iotedge list` shows it running; edgeHub logs a connection for `{device}/machine-telemetry` | pending | pending |
-| I2 | Rust to C# through a route | The peer receives every reading in order, with `contentType` `application/json`, `contentEncoding` `utf-8`, and the application properties intact | pending | pending |
-| I3 | C# to Rust through a route | The probe receives every message with message id, correlation id, content type and application properties as sent, including reserved characters (`&`, `=`, `/`, `+`, space, non-ASCII) | pending | pending |
-| I4 | Rust to the cloud | `az iot hub monitor-events --properties all` shows the telemetry with its system properties | pending | pending |
-| I5 | C# calls a direct method on the Rust module | `getSnapshot` answers 200 with the latest reading; an unknown method answers 404 | pending | pending |
-| I6 | Rust calls a direct method on the C# module | `invoke_module_method` returns the peer's status and payload; a missing module returns edgeHub's error status | pending | pending |
-| I7 | Desired property from the cloud | `az iot hub module-twin update` with a valid `samplingIntervalMs` changes the rate and is acknowledged with `ac` 200 and the desired version; an invalid value is acknowledged with `ac` 400 and the rate does not change | pending | pending |
-| I8 | Cloud calls a direct method | `az iot hub invoke-module-method --method-name getSnapshot` answers 200 | pending | pending |
-| I9 | Token renewal | Running for 2 hours with the default token lifetime: two renewals logged, no message lost or failed | pending | pending |
+| I1 | The Rust modules start and connect with the runtime identity | `iotedge list` shows them running; edgeHub logs a connection for each | pending | pending |
+| I2 | Rust to C# through a route | `TemperatureFilter` parses every `rustSensor` reading (one `Received message` line each, no `Error in PrintAndFilterMessages`) and passes on those above 25 °C | pending | pending |
+| I3 | C# to Rust through a route | The probe records every `csharpSensor` message with content type `application/json`, encoding `utf-8`, and `sequenceNumber` and `batchId` as sent | pending | pending |
+| I4 | Properties through both SDKs and back | The probe's own messages come back from `TemperatureFilter` with `reserved` (`& = / + # % ?` and a space) and `nonAscii` byte for byte, `probeSequence` matching, and `MessageType: Alert` added. `rustSensor` readings above 25 °C come back with `sequenceNumber` and `batchId` intact | pending | pending |
+| I5 | C# calls a direct method on the Rust module | Every `reset` call from `DirectMethodSender` returns 200, and `rustSensor` logs each reset | pending | pending |
+| I6 | Rust calls a direct method on a C# module | Every `HelloWorldMethod` call from the probe returns 200, and `DirectMethodReceiver` logs its payload. The probe's call to a missing module records edgeHub's error status | pending | pending |
+| I7 | Desired properties from the cloud | `module-twin update` with `SendInterval: 2` changes `rustSensor`'s rate, and it reports `{"SendData": true, "SendInterval": 2}`; `SendData: false` stops its messages. The same updates on `csharpSensor` give the same reported properties | pending | pending |
+| I8 | Cloud calls a direct method | `reset` answers 200 on both sensors; an unknown method answers 501 on both, with the same payload | pending | pending |
+| I9 | Rust to the cloud | One minute routed to `$upstream`: `az iot hub monitor-events --properties all` shows `rustSensor`'s messages with `sequenceNumber`, `batchId`, content type and encoding | pending | pending |
+| I10 | Token renewal | Running for 2 hours with the default token lifetime: two renewals logged; no failed send, method call or twin update | pending | pending |
 
 ## Outage tests
 
-Both tests run the reference module at 10 messages per second (`samplingIntervalMs` 100) with the C# peer counting what reaches it.
+Both tests run `machineTelemetry` with its telemetry routed to the probe, which records every reading, so missing and duplicated sequence numbers can be counted.
 
 ### O1: cloud lost, edgeHub up
 
-Block the gateway's outbound traffic to the IoT hub (ports 443, 5671 and 8883) for 10 minutes, then restore it.
+`machineTelemetry` sends one message per second (`samplingIntervalMs` 1000), routed to `$upstream` as well. Block the gateway's outbound traffic to the IoT hub (ports 443, 5671 and 8883) for 10 minutes, then restore it. About 1,000 messages reach the hub, so O1 runs on a day with no other upstream test.
 
 Expected:
 
 - The module keeps sending and every send completes: edgeHub acknowledges into its store while the cloud is gone.
-- The C# peer, which is local, keeps receiving with no gap.
+- The probe, which is local, keeps receiving with no gap.
 - After restore, edgeHub forwards the stored messages; the cloud receives every sequence number. Duplicates, if any, are counted and reported.
 
 | Measure | amd64 | arm64 |
@@ -61,7 +77,7 @@ Expected:
 
 ### O2: edgeHub unavailable to the module
 
-Stop the edgeHub container for 60 seconds (`docker stop edgeHub`), then let edgeAgent restart it.
+`machineTelemetry` sends ten messages per second (`samplingIntervalMs` 100), locally only. Stop the edgeHub container for 60 seconds (`docker stop edgeHub`), then let edgeAgent restart it.
 
 Expected:
 
@@ -75,20 +91,25 @@ Expected:
 | Time from edgeHub listening to the first acknowledged send | pending | pending |
 | Messages queued at the peak, and bytes | pending | pending |
 | Messages dropped by the module (queue full) | pending | pending |
-| Missing or duplicated sequence numbers at the peer | pending | pending |
+| Missing or duplicated sequence numbers at the probe | pending | pending |
 | Desired change during the outage applied after reconnect | pending | pending |
+
+How the two sensors come back from the same outage is measured in the [benchmark](benchmark.md) (Recovery phase).
 
 ## Commands
 
 ```sh
 iotedge list
-iotedge logs machine-telemetry --tail 100
+iotedge logs interopProbe --tail 100
+iotedge logs TemperatureFilter --tail 100
 iotedge logs edgeHub --tail 100
-az iot hub monitor-events -n <hub> -d <device> -m machine-telemetry --properties all
-az iot hub module-twin show -n <hub> -d <device> -m machine-telemetry
-az iot hub module-twin update -n <hub> -d <device> -m machine-telemetry --desired '{"samplingIntervalMs": 500}'
-az iot hub invoke-module-method -n <hub> -d <device> -m machine-telemetry --method-name getSnapshot
+az iot hub monitor-events -n <hub> -d <device> -m rustSensor --properties all
+az iot hub module-twin show -n <hub> -d <device> -m rustSensor
+az iot hub module-twin update -n <hub> -d <device> -m rustSensor --desired '{"SendInterval": 2}'
+az iot hub invoke-module-method -n <hub> -d <device> -m rustSensor --method-name reset
 ```
+
+The probe writes one JSON object per line on standard output (`received`, `sent` and `invoked` records) and its diagnostics on standard error, so `docker logs interopProbe 2>/dev/null` gives the records alone.
 
 ## Recording a result
 

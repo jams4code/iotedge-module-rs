@@ -110,11 +110,13 @@ jobs:
           command: check
 
   image:
-    name: Image (${{ matrix.arch }})
+    name: Image (${{ matrix.module }}, ${{ matrix.arch }})
     needs: test
     strategy:
       fail-fast: false
       matrix:
+        module: [interop-probe, machine-telemetry, simulated-temperature-sensor]
+        arch: [amd64, arm64]
         include:
           - arch: amd64
             runner: ubuntu-24.04
@@ -130,16 +132,17 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: samples/machine-telemetry/Dockerfile
+          file: samples/${{ matrix.module }}/Dockerfile
           platforms: linux/${{ matrix.arch }}
-          tags: machine-telemetry:ci-${{ matrix.arch }}
+          tags: ${{ matrix.module }}:ci-${{ matrix.arch }}
           load: true
           push: false
-          cache-from: type=gha,scope=machine-telemetry-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=machine-telemetry-${{ matrix.arch }}
+          cache-from: type=gha,scope=${{ matrix.module }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.module }}-${{ matrix.arch }}
       - name: Report the image size
         env:
+          MODULE: ${{ matrix.module }}
           ARCH: ${{ matrix.arch }}
         run: |
-          size=$(docker image inspect "machine-telemetry:ci-$ARCH" --format '{{.Size}}')
-          echo "machine-telemetry linux/$ARCH: $((size / 1024)) KiB" >> "$GITHUB_STEP_SUMMARY"
+          size=$(docker image inspect "$MODULE:ci-$ARCH" --format '{{.Size}}')
+          echo "$MODULE linux/$ARCH: $((size / 1024)) KiB" >> "$GITHUB_STEP_SUMMARY"

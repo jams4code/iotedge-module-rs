@@ -8,7 +8,7 @@ Include what you found, how to reproduce it, and the version or commit. You will
 
 ## Scope
 
-In scope: this crate and the reference module in `samples/`. That includes, for example, TLS verification against the trust bundle, token handling, parsing of anything edgeHub or the workload API sends, and memory limits that can be bypassed.
+In scope: this crate and the modules in `samples/`. That includes, for example, TLS verification against the trust bundle, token handling, parsing of anything edgeHub or the workload API sends, and memory limits that can be bypassed.
 
 Out of scope: the IoT Edge runtime, edgeHub and IoT Hub themselves. Report those to Microsoft through the [Microsoft Security Response Center](https://msrc.microsoft.com/).
 

@@ -1,0 +1,23 @@
+[package]
+name = "simulated-temperature-sensor"
+description = "Rust port of Microsoft's SimulatedTemperatureSensor IoT Edge module, for the benchmark against the C# original."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Original work under MIT OR Apache-2.0; the behaviour it ports is Microsoft's,
+# under MIT. See NOTICE.
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+fastrand.workspace = true
+iotedge-module.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "signal", "sync", "time"] }
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+
+[lints]
+workspace = true

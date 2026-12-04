@@ -15,6 +15,12 @@ updates:
       actions:
         patterns: ["*"]
   - package-ecosystem: docker
-    directory: /samples/machine-telemetry
+    directories:
+      - /samples/interop-probe
+      - /samples/machine-telemetry
+      - /samples/simulated-temperature-sensor
     schedule:
       interval: weekly
+    groups:
+      images:
+        patterns: ["*"]
