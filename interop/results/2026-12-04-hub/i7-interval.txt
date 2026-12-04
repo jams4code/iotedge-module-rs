@@ -1,0 +1,12 @@
+== arm64 rustSensor
+before: {"desired": {}, "reported": {}}
+SendInterval 2: {"desired": {"SendInterval": 2}, "reported": {"SendData": true, "SendInterval": 2}}
+== arm64 csharpSensor
+before: {"desired": {}, "reported": {}}
+SendInterval 2: {"desired": {"SendInterval": 2}, "reported": {"SendData": true, "SendInterval": 2}}
+== amd64 rustSensor
+before: {"desired": {}, "reported": {}}
+SendInterval 2: {"desired": {"SendInterval": 2}, "reported": {"SendData": true, "SendInterval": 2}}
+== amd64 csharpSensor
+before: {"desired": {}, "reported": {}}
+SendInterval 2: {"desired": {"SendInterval": 2}, "reported": {"SendData": true, "SendInterval": 2}}

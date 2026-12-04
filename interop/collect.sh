@@ -42,6 +42,20 @@ for name in $(docker ps -a --format '{{.Names}}' | sort); do
   fi
 done
 
+# Run without Microsoft's test result coordinator, DirectMethodSender opens a
+# second ModuleClient with the same identity for its event reports. edgeHub
+# accepts one connection per identity, so the two replace each other several
+# times a second and edgeHub logs every step. Those lines are counted by
+# pattern, not kept.
+if [ -f "$out/logs/edgeHub.log" ]; then
+  churn='/DirectMethodSender([ ,"]|$)'
+  grep -E "$churn" "$out/logs/edgeHub.log" \
+    | sed -E 's/^<[0-9]> [0-9-]+ [0-9:.]+ [+0-9:]+ \[[A-Z]+\] - //; s/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/<id>/g; s/\b[0-9a-f]*[0-9][0-9a-f]*\b/N/g' \
+    | cut -c1-160 | sort | uniq -c | sort -rn >"$out/logs/edgeHub-DirectMethodSender-counts.txt" || true
+  grep -vE "$churn" "$out/logs/edgeHub.log" >"$out/logs/edgeHub.log.kept" || true
+  mv "$out/logs/edgeHub.log.kept" "$out/logs/edgeHub.log"
+fi
+
 hub=$(sudo grep -oE '[A-Za-z0-9-]+\.azure-devices\.net' /etc/aziot/config.toml | head -n 1 || true)
 if [ -n "$hub" ]; then
   grep -rlF "$hub" "$out" | xargs -r sed -i "s/${hub//./\\.}/<hub>.azure-devices.net/g"

@@ -16,7 +16,8 @@ from pathlib import Path
 RESERVED = "a&b=c/d+e#f%g?h i"
 NON_ASCII = "é ü ß 東京 🚀"
 THRESHOLD = 25.0  # TemperatureFilter's default TemperatureThreshold
-# Messages still in flight when the logs were collected.
+# Messages or calls still in flight when the logs were collected: collect.sh
+# reads one module's log after another, in name order.
 IN_FLIGHT = 2
 
 SENDING = re.compile(r"Sending message: (\d+), Body: \[(.*)\]")
@@ -129,7 +130,7 @@ def main(run):
     receiver_calls = sum("Received direct method call" in l for l in lines(logs / "DirectMethodReceiver.log"))
     missing = [r for r in invoked if r["module"] != "DirectMethodReceiver"]
     report.verdict("I6", len(to_receiver) > 0 and all(r.get("status") == 200 for r in to_receiver)
-                   and receiver_calls >= len(to_receiver),
+                   and receiver_calls >= len(to_receiver) - IN_FLIGHT,
                    f"calls {len(to_receiver)} after start-up, "
                    f"statuses {sorted({r.get('status') for r in to_receiver}, key=str)}, "
                    f"logged by DirectMethodReceiver {receiver_calls}; "

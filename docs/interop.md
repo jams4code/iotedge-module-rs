@@ -2,7 +2,7 @@
 
 The unit and end-to-end tests run against fakes written from the runtime's source. This document covers the tests against the real thing: a stock IoT Edge runtime, a real IoT hub, and Microsoft's own C# modules.
 
-> **Status: pending.** No run on a real runtime has been recorded yet. Each result below stays "pending" until it has been run, and is then filled in with the date, versions and a link to the raw logs.
+> **Status:** I1 to I10 passed on amd64 and arm64 on 4 December 2026 ([amd64](../interop/results/2026-12-04-amd64/README.md), [arm64](../interop/results/2026-12-04-arm64/README.md)). The outage tests are pending. A result stays "pending" until it has been run, and is then filled in with the date and a link to the run.
 
 ## Setup
 
@@ -28,6 +28,8 @@ The modules in the deployment:
 | `interopProbe` | `interop-probe` (Rust) | Records every message it receives; sends readings with escaped properties; calls `HelloWorldMethod` |
 | `machineTelemetry` | `machine-telemetry` (Rust) | Sender for the outage tests |
 
+Run without that coordinator, `DirectMethodSender` also opens a second client with the same module identity for its event reports, and edgeHub replaces one connection with the other several times a second. Its method calls still succeed; the results describe the effect on edgeHub's log.
+
 And the routes:
 
 ```
@@ -43,16 +45,16 @@ Nothing goes upstream except in I9 and O1: the free tier accepts 8,000 messages 
 
 | # | Scenario | Pass when | amd64 | arm64 |
 |---|---|---|---|---|
-| I1 | The Rust modules start and connect with the runtime identity | `iotedge list` shows them running; edgeHub logs a connection for each | pending | pending |
-| I2 | Rust to C# through a route | `TemperatureFilter` parses every `rustSensor` reading (one `Received message` line each, no `Error in PrintAndFilterMessages`) and passes on those above 25 °C | pending | pending |
-| I3 | C# to Rust through a route | The probe records every `csharpSensor` message with content type `application/json`, encoding `utf-8`, and `sequenceNumber` and `batchId` as sent | pending | pending |
-| I4 | Properties through both SDKs and back | The probe's own messages come back from `TemperatureFilter` with `reserved` (`& = / + # % ?` and a space) and `nonAscii` byte for byte, `probeSequence` matching, and `MessageType: Alert` added. `rustSensor` readings above 25 °C come back with `sequenceNumber` and `batchId` intact | pending | pending |
-| I5 | C# calls a direct method on the Rust module | Every `reset` call from `DirectMethodSender` returns 200, and `rustSensor` logs each reset | pending | pending |
-| I6 | Rust calls a direct method on a C# module | Every `HelloWorldMethod` call from the probe returns 200, and `DirectMethodReceiver` logs its payload. The probe's call to a missing module records edgeHub's error status | pending | pending |
-| I7 | Desired properties from the cloud | `module-twin update` with `SendInterval: 2` changes `rustSensor`'s rate, and it reports `{"SendData": true, "SendInterval": 2}`; `SendData: false` stops its messages. The same updates on `csharpSensor` give the same reported properties | pending | pending |
-| I8 | Cloud calls a direct method | `reset` answers 200 on both sensors; an unknown method answers 501 on both, with the same payload | pending | pending |
-| I9 | Rust to the cloud | One minute routed to `$upstream`: `az iot hub monitor-events --properties all` shows `rustSensor`'s messages with `sequenceNumber`, `batchId`, content type and encoding | pending | pending |
-| I10 | Token renewal | Running for 2 hours with the default token lifetime: two renewals logged; no failed send, method call or twin update | pending | pending |
+| I1 | The Rust modules start and connect with the runtime identity | `iotedge list` shows them running; edgeHub logs a connection for each | [pass](../interop/results/2026-12-04-amd64/README.md) | [pass](../interop/results/2026-12-04-arm64/README.md) |
+| I2 | Rust to C# through a route | `TemperatureFilter` parses every `rustSensor` reading (one `Received message` line each, no `Error in PrintAndFilterMessages`) and passes on those above 25 °C | [pass](../interop/results/2026-12-04-amd64/README.md) | [pass](../interop/results/2026-12-04-arm64/README.md) |
+| I3 | C# to Rust through a route | The probe records every `csharpSensor` message with content type `application/json`, encoding `utf-8`, and `sequenceNumber` and `batchId` as sent | [pass](../interop/results/2026-12-04-amd64/README.md) | [pass](../interop/results/2026-12-04-arm64/README.md) |
+| I4 | Properties through both SDKs and back | The probe's own messages come back from `TemperatureFilter` with `reserved` (`& = / + # % ?` and a space) and `nonAscii` byte for byte, `probeSequence` matching, and `MessageType: Alert` added. `rustSensor` readings above 25 °C come back with `sequenceNumber` and `batchId` intact | [pass](../interop/results/2026-12-04-amd64/README.md) | [pass](../interop/results/2026-12-04-arm64/README.md) |
+| I5 | C# calls a direct method on the Rust module | Every `reset` call from `DirectMethodSender` returns 200, and `rustSensor` logs each reset | [pass](../interop/results/2026-12-04-amd64/README.md) | [pass](../interop/results/2026-12-04-arm64/README.md) |
+| I6 | Rust calls a direct method on a C# module | Every `HelloWorldMethod` call from the probe returns 200, and `DirectMethodReceiver` logs its payload. The probe's call to a missing module records edgeHub's error status | [pass](../interop/results/2026-12-04-amd64/README.md) | [pass](../interop/results/2026-12-04-arm64/README.md) |
+| I7 | Desired properties from the cloud | `module-twin update` with `SendInterval: 2` changes `rustSensor`'s rate, and it reports `{"SendData": true, "SendInterval": 2}`; `SendData: false` stops its messages. The same updates on `csharpSensor` give the same reported properties | [pass](../interop/results/2026-12-04-amd64/README.md) | [pass](../interop/results/2026-12-04-arm64/README.md) |
+| I8 | Cloud calls a direct method | `reset` answers 200 on both sensors; an unknown method answers 501 on both, with the same payload | [pass](../interop/results/2026-12-04-amd64/README.md) | [pass](../interop/results/2026-12-04-arm64/README.md) |
+| I9 | Rust to the cloud | One minute routed to `$upstream`: `az iot hub monitor-events --properties all` shows `rustSensor`'s messages with `sequenceNumber`, `batchId`, content type and encoding | [pass](../interop/results/2026-12-04-amd64/README.md) | [pass](../interop/results/2026-12-04-arm64/README.md) |
+| I10 | Token renewal | Running for 2 hours with the default token lifetime: two renewals logged; no failed send, method call or twin update | [pass](../interop/results/2026-12-04-amd64/README.md) | [pass](../interop/results/2026-12-04-arm64/README.md) |
 
 ## Outage tests
 
