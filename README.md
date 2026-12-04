@@ -4,7 +4,7 @@ A native async Rust client for [Azure IoT Edge](https://learn.microsoft.com/azur
 
 It gives a module what the Microsoft module SDKs give it (routed inputs and outputs, module twin, direct methods), in Rust, with no C SDK underneath, and with explicit limits on what it keeps in memory.
 
-> **Status: pre-release.** The client is complete and tested against a fake edgeHub and workload API. Interoperability with a stock IoT Edge runtime and a benchmark are still to come. This is a community project, not an official Microsoft SDK.
+> **Status: pre-release.** The client is complete and tested against a fake edgeHub and workload API. Interoperability with a stock IoT Edge runtime and the benchmark are still pending: see [docs/interop.md](docs/interop.md) and [docs/benchmark.md](docs/benchmark.md). This is a community project, not an official Microsoft SDK.
 
 ## What it does
 
@@ -42,6 +42,8 @@ async fn main() -> iotedge_module::Result<()> {
 
 `from_env` reads the `IOTEDGE_*` variables edgeAgent gives every module. Outside the runtime, build an `EdgeEnvironment` yourself and call `ModuleClient::new`.
 
+A complete module, with telemetry, a validated desired property, a direct method, a Dockerfile for amd64 and arm64 and a deployment manifest, is in [samples/machine-telemetry](samples/machine-telemetry).
+
 ## Delivery, in short
 
 - `send_output` completes when edgeHub acknowledges the message. edgeHub acknowledges after storing it for every matching route, also while the cloud is unreachable.
@@ -60,7 +62,12 @@ The only native code is [ring](https://github.com/briansmith/ring), the rustls c
 | Path | Content |
 |---|---|
 | [crates/iotedge-module](crates/iotedge-module) | The library |
+| [samples/machine-telemetry](samples/machine-telemetry) | Reference module |
+| [samples/simulated-temperature-sensor](samples/simulated-temperature-sensor) | Port of Microsoft's `SimulatedTemperatureSensor`, for the benchmark |
+| [samples/interop-probe](samples/interop-probe) | Records what crosses between this crate and Microsoft's C# modules |
 | [docs/design.md](docs/design.md) | Protocol, delivery semantics, limits, tests |
+| [docs/interop.md](docs/interop.md) | Tests against a real runtime and Microsoft's own C# modules |
+| [docs/benchmark.md](docs/benchmark.md) | Memory and CPU against Microsoft's `SimulatedTemperatureSensor` |
 
 ## Contributing
 

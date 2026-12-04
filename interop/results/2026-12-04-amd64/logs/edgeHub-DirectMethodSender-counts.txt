@@ -1,0 +1,22 @@
+  42765 Client iotlab-gw-amd64/DirectMethodSender in device scope authenticated locally.
+  42327 Processing pending subscriptions for iotlab-gw-amd64/DirectMethodSender
+  42325 Client iotlab-gw-amd64/DirectMethodSender connected to edgeHub, processing existing subscriptions.
+  42325 Binding message channel for device Id iotlab-gw-amd64/DirectMethodSender
+  42325 Bind device proxy for device iotlab-gw-amd64/DirectMethodSender
+  42324 Successfully generated identity for clientId iotlab-gw-amd64/DirectMethodSender and username iotlab-gw-amd64/iotlab-gw-amd64/DirectMethodSender/?api-version=N-N
+  42324 New device connection for device iotlab-gw-amd64/DirectMethodSender
+  42324 Disposing MessagingServiceClient for device Id iotlab-gw-amd64/DirectMethodSender because of exception - Microsoft.Azure.Devices.Edge.Hub.Core.MultipleConnectio
+  42324 Closing device proxy for device Id iotlab-gw-amd64/DirectMethodSender
+  42324 "Closing connection for device: iotlab-gw-amd64/DirectMethodSender, Microsoft.Azure.Devices.Edge.Hub.Core.MultipleConnectionsException: Multiple connections det
+  42324 "ClientAuthenticated, iotlab-gw-amd64/DirectMethodSender, N"
+      2 Not changed node: iotlab-gw-amd64/DirectMethodSender
+      2 Initialized cloud proxy <id> for iotlab-gw-amd64/DirectMethodSender
+      2 Created cloud proxy for client iotlab-gw-amd64/DirectMethodSender via AMQP, with client operation timeout N seconds.
+      2 Created cloud connection for client iotlab-gw-amd64/DirectMethodSender
+      2 Connection status for iotlab-gw-amd64/DirectMethodSender changed to ConnectionEstablished
+      2 Cloud connection for iotlab-gw-amd64/DirectMethodSender is True
+      2 Closing receiver in cloud proxy <id> for iotlab-gw-amd64/DirectMethodSender
+      2 Closing cloud proxy <id> for iotlab-gw-amd64/DirectMethodSender because of inactivity
+      2 Closed cloud proxy <id> for iotlab-gw-amd64/DirectMethodSender
+      2 Client iotlab-gw-amd64/DirectMethodSender connected to cloud, processing existing subscriptions.
+      2 Attempting to connect to IoT Hub for client iotlab-gw-amd64/DirectMethodSender via AMQP...

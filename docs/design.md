@@ -180,7 +180,7 @@ The tests in `src/e2e.rs` use only the public API against two test doubles in `s
 | Shutdown | `shutdown`, `ShutdownReport` | `shutdown_flushes_what_is_queued`, `shutdown_hands_back_what_edgehub_did_not_confirm` |
 | Wire format | (internal) | `mqtt::codec::*`, `mqtt::topic::*` |
 
-The fakes are only as faithful as this document. Behaviour against a real runtime is tested separately, on a gateway running a stock IoT Edge 1.6.
+The fakes are only as faithful as this document. Behaviour against a real runtime is covered separately in [interop.md](interop.md).
 
 ## Known limits
 

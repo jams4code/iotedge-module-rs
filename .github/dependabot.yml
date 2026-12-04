@@ -14,3 +14,13 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  - package-ecosystem: docker
+    directories:
+      - /samples/interop-probe
+      - /samples/machine-telemetry
+      - /samples/simulated-temperature-sensor
+    schedule:
+      interval: weekly
+    groups:
+      images:
+        patterns: ["*"]

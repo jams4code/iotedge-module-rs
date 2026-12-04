@@ -1,0 +1,20 @@
+arm64 rustSensor messages in the last 20 s at SendInterval 2: 10
+arm64 csharpSensor messages in the last 20 s at SendInterval 2: 11
+amd64 rustSensor messages in the last 20 s at SendInterval 2: 11
+amd64 csharpSensor messages in the last 20 s at SendInterval 2: 10
+arm64 rustSensor messages in 8 s after SendData false (settle): 0
+arm64 csharpSensor messages in 8 s after SendData false (settle): 0
+amd64 rustSensor messages in 8 s after SendData false (settle): 0
+amd64 csharpSensor messages in 8 s after SendData false (settle): 0
+arm64 rustSensor messages in the last 25 s with SendData false: 0
+arm64 csharpSensor messages in the last 25 s with SendData false: 0
+amd64 rustSensor messages in the last 25 s with SendData false: 0
+amd64 csharpSensor messages in the last 25 s with SendData false: 0
+arm64 rustSensor reported: {"SendData":false,"SendInterval":2}
+arm64 csharpSensor reported: {"SendData":false,"SendInterval":2}
+amd64 rustSensor reported: {"SendData":false,"SendInterval":2}
+amd64 csharpSensor reported: {"SendData":false,"SendInterval":2}
+arm64 rustSensor restored, reported: {"SendData":true,"SendInterval":5}, last 12 s: 3
+arm64 csharpSensor restored, reported: {"SendData":true,"SendInterval":5}, last 12 s: 2
+amd64 rustSensor restored, reported: {"SendData":true,"SendInterval":5}, last 12 s: 2
+amd64 csharpSensor restored, reported: {"SendData":true,"SendInterval":5}, last 12 s: 2

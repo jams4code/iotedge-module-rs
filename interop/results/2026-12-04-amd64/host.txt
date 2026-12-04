@@ -1,0 +1,10 @@
+collected (UTC): 2026-12-04T13:29:09Z
+kernel: Linux 7.0.0-1020-azure x86_64
+os: Ubuntu 24.04.5 LTS
+kernel command line: BOOT_IMAGE=/vmlinuz-7.0.0-1020-azure root=PARTUUID=147805a2-8835-488a-8d1f-f63cc5d9c697 ro console=tty1 console=ttyS0 earlyprintk=ttyS0 nvme_core.io_timeout=240 panic=-1
+iotedge: iotedge 1.6.4
+docker: 29.10.1-1
+
+               total        used        free      shared  buff/cache   available
+Mem:            3906        1432         278         153        2643        2474
+Swap:              0           0           0
