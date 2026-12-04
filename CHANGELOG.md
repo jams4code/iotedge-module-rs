@@ -15,3 +15,5 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `machine-telemetry` reference module with a Dockerfile for amd64 and arm64 and a deployment manifest.
 - `simulated-temperature-sensor`, a port of Microsoft's `SimulatedTemperatureSensor` 1.6.8, so the benchmark can run Microsoft's unmodified image against it.
 - `interop-probe`, which records every message it receives with its metadata, sends properties that need escaping and calls methods on other modules, for the tests against Microsoft's C# modules.
+- `interop/`: builds every image the interoperability tests deploy (Microsoft's test modules from their tag), the deployment, log collection and a checker for scenarios I1 to I6.
+- `bench/`: the benchmark's deployments, phase driver, edgeHub outage and once-per-second cgroup sampler.

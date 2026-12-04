@@ -10,15 +10,15 @@ The C# side is Microsoft's own module, unmodified: `SimulatedTemperatureSensor`,
 
 | | Rust | C# |
 |---|---|---|
-| Image | `ghcr.io/jams4code/simulated-temperature-sensor`, from a tagged release | `mcr.microsoft.com/azureiotedge-simulated-temperature-sensor:1.6.8` |
-| Source | this repository, same tag | Azure/iotedge tag `1.6.8` (commit `dce73b6`) |
+| Image | built on the gateway by [`interop/build-images.sh`](../interop/build-images.sh) | `mcr.microsoft.com/azureiotedge-simulated-temperature-sensor:1.6.8` |
+| Source | this repository, at the commit the results name | Azure/iotedge tag `1.6.8` (commit `dce73b6`) |
 | SDK | this crate | Microsoft.Azure.Devices.Client 1.43.2-edgeLts |
 | Runtime | native binary, `current_thread` Tokio runtime | .NET 10 on `mcr.microsoft.com/dotnet/runtime:10.0-alpine` |
 | Base image | distroless `cc-debian13`, non-root | Alpine, non-root |
 
 Both modules get the same environment: `MessageCount=-1` (no limit) and `ClientTransportType=Mqtt_Tcp_Only`, so both speak MQTT over TCP to edgeHub (the original defaults to AMQP). Both log every message at the default `info` level, as shipped.
 
-The C# module runs in two configurations: as shipped, with .NET's default GC settings, and with `DOTNET_GCHeapHardLimit` set, which is how a .NET module is usually squeezed onto a small gateway. Both are environment variables on the unmodified image. The limit used is recorded with the results.
+The C# module runs in two configurations: as shipped, with .NET's default GC settings, and with `DOTNET_GCHeapHardLimit` set, which is how a .NET module is usually squeezed onto a small gateway. Both are environment variables on the unmodified image. The limit is 32 MiB (`DOTNET_GCHeapHardLimit=0x2000000`), which the module runs within at the peak rate.
 
 ## Workloads
 
@@ -32,7 +32,7 @@ Both modules send one message, wait for edgeHub's acknowledgement, then pause fo
 | Peak | 10 min | `SendInterval: 0` | Back to back; edgeHub's round trip sets the rate |
 | Recovery | 60 s outage, then 5 min | `SendInterval: 1` | edgeHub stopped and restarted, as in interop test O2 |
 
-Each module runs alone with edgeHub, then both run side by side. Each configuration runs three times; the report gives the median and the range.
+Each module runs alone with edgeHub, then both run side by side. Each configuration runs three times, and the runs interleave (every configuration once, then every configuration again) so that time of day does not favour one of them. The report gives the median and the range.
 
 The free IoT Hub tier accepts 8,000 messages a day, and the peak phase alone would use them up in minutes. The measured phases therefore route nothing upstream: edgeHub acknowledges the messages and forwards none. The first run checks that both modules keep counting with no route, since each counts only acknowledged messages. A separate one-minute check routes both outputs to `$upstream` at the default rate, 24 messages in all, and confirms with `az iot hub monitor-events` that the hub receives both streams with their properties.
 
@@ -47,11 +47,11 @@ The free IoT Hub tier accepts 8,000 messages a day, and the peak phase alone wou
 | CPU | cgroup `cpu.stat` `usage_usec`, as a share of one core |
 | Throughput | Acknowledged messages per second, from the sequence number in each module's `Sending message: N` log line |
 | Time to first message | From `docker start` to the first `Sending message: 1` line |
-| Recovery time | From edgeHub listening again to the module's next acknowledged message |
+| Recovery time | From edgeHub accepting connections again to the module's first `Sending message` line after it. At one message per second, a module logs that line one second after the acknowledgement it was waiting for, so both carry the same second |
 | Image size | `docker image inspect`, compressed and uncompressed |
 | Saving per module | C# steady memory minus Rust steady memory, in MiB |
 
-The sampling script and the raw samples are committed with the results, under `bench/results/<date>-<gateway>/`, so the numbers can be recomputed.
+The tools are in [`bench/`](../bench): `manifest.py` writes the deployment for each configuration, `drive.sh` deploys it and moves through the phases with module twin updates, `outage.sh` takes edgeHub away on the gateway, and `sample.py` reads the cgroup and `/proc` files once per second. The raw samples and the event log are committed with the results, under `bench/results/<date>/`, so the numbers can be recomputed.
 
 ## Gateway
 

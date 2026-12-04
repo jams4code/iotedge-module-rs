@@ -10,11 +10,11 @@ The unit and end-to-end tests run against fakes written from the runtime's sourc
 |---|---|
 | IoT Edge | 1.6 LTS (`aziot-edge`, `azureiotedge-agent:1.6`, `azureiotedge-hub:1.6`), default settings |
 | Host | Ubuntu 24.04, one amd64 and one arm64 machine |
-| Rust side | `simulated-temperature-sensor`, `machine-telemetry` and `interop-probe` from this repository, images from a tagged release |
+| Rust side | `simulated-temperature-sensor`, `machine-telemetry` and `interop-probe` from this repository, built on the gateway from the commit each result names |
 | C# side | Microsoft's modules, unmodified: `SimulatedTemperatureSensor` 1.6.8 from MCR, and `TemperatureFilter`, `DirectMethodSender` and `DirectMethodReceiver` from Azure/iotedge tag `1.6.8` (`test/modules`). All four run on .NET 10 with Microsoft.Azure.Devices.Client 1.43.2-edgeLts, set to MQTT over TCP. |
 | Cloud | An IoT hub on the free tier; `az iot` extension for the hub-side checks |
 
-Microsoft does not publish `TemperatureFilter`, `DirectMethodSender` and `DirectMethodReceiver` as images, so they are built from the tag with their own Dockerfiles. The build script and the deployment manifest are committed with the first run. Microsoft's `Relayer` is not used: run without Microsoft's TestResultCoordinator, it forwards the body and drops the properties, so it cannot carry the property checks.
+Microsoft does not publish `TemperatureFilter`, `DirectMethodSender` and `DirectMethodReceiver` as images, so [`interop/build-images.sh`](../interop/build-images.sh) builds them from the tag the way Microsoft's pipeline does (`dotnet publish` in the .NET SDK container, then each module's own Dockerfile), together with the Rust images. [`interop/deployment.json`](../interop/deployment.json) is the deployment; the locally built images use `imagePullPolicy: never`. Microsoft's `Relayer` is not used: run without Microsoft's TestResultCoordinator, it forwards the body and drops the properties, so it cannot carry the property checks.
 
 The modules in the deployment:
 
@@ -111,6 +111,28 @@ az iot hub invoke-module-method -n <hub> -d <device> -m rustSensor --method-name
 
 The probe writes one JSON object per line on standard output (`received`, `sent` and `invoked` records) and its diagnostics on standard error, so `docker logs interopProbe 2>/dev/null` gives the records alone.
 
-## Recording a result
+## Running and recording
 
-For each run, commit the logs under `interop/results/<date>-<arch>/` and replace "pending" with the outcome and a link. A failing scenario stays in the table with what happened and the issue that tracks it.
+On the gateway, from a checkout of the commit under test:
+
+```sh
+interop/build-images.sh
+```
+
+From a machine with the `az iot` extension, deploy the manifest with the commit's short id in place of `RUST_REV`:
+
+```sh
+sed "s/RUST_REV/<rev>/g" interop/deployment.json > /tmp/deployment.json
+az iot edge set-modules -n <hub> -d <device> --content /tmp/deployment.json
+```
+
+After the run, collect and check:
+
+```sh
+interop/collect.sh interop/results/<date>-<arch>      # on the gateway
+python3 interop/check.py interop/results/<date>-<arch>
+```
+
+`collect.sh` keeps the host and runtime versions, the image behind each container and every module's log, replaces the hub's host name, and stops if it finds anything that looks like a key or token. `check.py` gives a verdict for I1 to I6 with the counts behind it. I7 to I10 are checked from the hub side with the commands above and recorded in the run's `README.md`.
+
+Commit each run under `interop/results/<date>-<arch>/` and replace "pending" with the outcome and a link. A failing scenario stays in the table with what happened and the issue that tracks it.
