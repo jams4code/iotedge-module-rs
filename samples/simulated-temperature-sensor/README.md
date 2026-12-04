@@ -46,6 +46,7 @@ Environment variables, with the original's defaults. Names are compared without 
 - **Desired properties changed while disconnected.** The crate reads the desired properties again after a reconnect, so the port applies such changes and reports them. The original sees only patches that arrive while it is connected.
 - **Values it cannot use.** A negative or non-numeric `SendInterval`, or a `SendData` that is not a boolean, is ignored with a warning. In the original, a negative interval makes `Task.Delay` throw and the module exits; edgeAgent restarts it, and it exits again after the next message for as long as the twin holds the value. `machineTempMax` must be above `machineTempMin`; the original accepts any pair and divides by zero when they are equal.
 - **A send that fails for good.** In the original, the exception ends the module and edgeAgent restarts it. The port logs it and tries again at the next interval with the same sequence number.
+- **`SendInterval: 0` with `SendData: false`.** The original's `Task.Delay(TimeSpan.Zero)` completes at once, so its loop spins on one core until the twin changes. The port waits for the twin change instead. With `SendData: true`, both send back to back.
 - **No `config/appsettings.json`.** The original reads its defaults from that file in its image; here they are built in. The values are the same.
 - **Log format.** The messages read the same, but the line format is `tracing`'s, not .NET's.
 

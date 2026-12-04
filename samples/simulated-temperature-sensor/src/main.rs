@@ -185,7 +185,7 @@ async fn send_events(
     client: ModuleClient,
     mut simulator: Simulator,
     message_count: i32,
-    sending: watch::Receiver<Sending>,
+    mut sending: watch::Receiver<Sending>,
     reset: Arc<AtomicBool>,
     batch_id: String,
 ) {
@@ -215,8 +215,21 @@ async fn send_events(
                 Err(error) => tracing::warn!(%error, "message {count} not sent"),
             }
         }
-        let pause = sending.borrow().interval;
-        tokio::time::sleep(pause).await;
+        let (pause, enabled) = {
+            let sending = sending.borrow();
+            (sending.interval, sending.enabled)
+        };
+        if !pause.is_zero() {
+            tokio::time::sleep(pause).await;
+        } else if enabled {
+            // Back to back: Task.Delay(TimeSpan.Zero) completes at once,
+            // while a zero sleep would wait for Tokio's next 1 ms timer tick.
+            tokio::task::yield_now().await;
+        } else if sending.changed().await.is_err() {
+            // Nothing to send and no pause: wait for the next twin change
+            // instead of spinning, which is what the original does here.
+            return;
+        }
     }
     tracing::info!("Done sending {message_count} messages");
 }
