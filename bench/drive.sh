@@ -93,8 +93,15 @@ preflight() {
       docker image ls --format "{{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}" | grep -E "simulated-temperature|edgeAgent|edgeHub|azureiotedge"' \
     >"$out/$device/host-$(date -u +%F).txt"
   # One sampler per gateway for the whole session; it survives this script.
-  gw 'pgrep -f "bench/sample.py" >/dev/null || { mkdir -p ~/bench && nohup python3 ~/rs/bench/sample.py \
-      ~/bench/samples-$(date -u +%F).csv edgeHub edgeAgent rustSensor csharpSensor >/dev/null 2>&1 </dev/null & }'
+  # The pattern is anchored so that it cannot match this ssh command itself.
+  # Only the nohup command goes to the background, with every stream
+  # redirected, so that ssh does not wait for it.
+  gw 'mkdir -p ~/bench
+      if ! pgrep -f "^python3 .*/bench/sample\.py" >/dev/null; then
+        nohup python3 ~/rs/bench/sample.py ~/bench/samples-$(date -u +%F).csv \
+          edgeHub edgeAgent rustSensor csharpSensor >/dev/null 2>&1 </dev/null &
+      fi
+      sleep 2; pgrep -f "^python3 .*/bench/sample\.py" >/dev/null'
   event sampler-running
 }
 
@@ -127,14 +134,26 @@ first_message() {
   done
 }
 
-# Records each module's last logged sequence number with its log time.
+# Records each module's last logged sequence number with its log time, as
+# count-<module> (or <prefix>-<module>).
 counts() {
   local m line
   for m in $(modules "$config"); do
-    line=$(gw "docker logs -t --tail 20 $m 2>&1 | grep 'Sending message' | tail -n 1" |
+    line=$(gw "docker logs -t --tail 200 $m 2>&1 | grep 'Sending message' | tail -n 1" |
       sed -E 's/^([^ ]+) .*Sending message: ([0-9]+),.*/\1 \2/')
-    event "count-$m" "$line"
+    event "${1:-count}-$m" "$line"
   done
+}
+
+# Holds a phase for $1 seconds. Under load edgeHub can take seconds to pass a
+# twin change on, so the sequence numbers are recorded again once the phase
+# has settled, and throughput is measured from there.
+hold() {
+  local margin
+  margin=$(seconds 30)
+  sleep "$margin"
+  each counts settled
+  sleep $(($1 > margin ? $1 - margin : 0))
 }
 
 twin() {
@@ -202,13 +221,13 @@ for item in "$@"; do
   each first_message
   sleep "$WARMUP"
   each phase idle '{"SendData": false}'
-  sleep "$IDLE"
+  hold "$IDLE"
   each phase steady '{"SendData": true, "SendInterval": 5}'
-  sleep "$STEADY"
+  hold "$STEADY"
   each phase fast '{"SendInterval": 1}'
-  sleep "$FAST"
+  hold "$FAST"
   each phase peak '{"SendInterval": 0}'
-  sleep "$PEAK"
+  hold "$PEAK"
   each phase recovery '{"SendInterval": 1}'
   sleep "$SETTLE"
   each outage
