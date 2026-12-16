@@ -6,7 +6,7 @@
 //! its byte layout is pinned by the codec's own tests against the
 //! specification, and the interop tests run against a real edgeHub.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use bytes::{Bytes, BytesMut};
-use percent_encoding::percent_decode_str;
+use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
@@ -27,7 +27,7 @@ use tokio_rustls::TlsAcceptor;
 use crate::ModuleClient;
 use crate::client::ClientOptions;
 use crate::config::EdgeEnvironment;
-use crate::mqtt::codec::{self, ConnAck, Connect, ConnectReturnCode, Packet, Publish, QoS};
+use crate::mqtt::codec::{self, ConnAck, Connect, ConnectReturnCode, Packet, Publish, QoS, SubAck};
 
 /// Deadline for every wait in the tests: generous, so slow CI runners pass,
 /// but bounded, so a broken test fails instead of hanging.
@@ -287,6 +287,14 @@ impl Event {
     }
 }
 
+/// A direct method call edgeHub received over HTTPS for another module.
+#[derive(Debug, Clone)]
+pub(crate) struct InvocationRecord {
+    pub(crate) path: String,
+    pub(crate) caller: Option<String>,
+    pub(crate) body: Value,
+}
+
 enum Control {
     Send(Packet),
     Close,
@@ -295,16 +303,26 @@ enum Control {
 struct HubState {
     hold_acks: bool,
     held: Vec<u16>,
+    desired: Value,
+    reported: Value,
     connects: Vec<ConnectRecord>,
+    subscriptions: Vec<Vec<String>>,
     events: Vec<Event>,
+    input_acks: Vec<u16>,
+    method_responses: HashMap<String, (u16, Bytes)>,
+    invocations: Vec<InvocationRecord>,
     connection: Option<mpsc::UnboundedSender<Control>>,
+    next_packet_id: u16,
+    next_request_id: u64,
 }
 
-/// edgeHub for one module: MQTT over TLS, and switches to drop the
-/// connection or hold acknowledgements.
+/// edgeHub for one module: MQTT over TLS on one port, direct method
+/// invocation over HTTPS on another, the module twin, and switches to drop
+/// connections or hold acknowledgements.
 pub(crate) struct FakeEdgeHub {
     pub(crate) workload: FakeWorkload,
     mqtt_port: u16,
+    https_port: u16,
     state: Arc<Mutex<HubState>>,
     changed: Arc<Notify>,
     tasks: Vec<JoinHandle<()>>,
@@ -317,28 +335,51 @@ impl FakeEdgeHub {
         let state = Arc::new(Mutex::new(HubState {
             hold_acks: false,
             held: Vec::new(),
+            desired: json!({ "$version": 1 }),
+            reported: json!({ "$version": 1 }),
             connects: Vec::new(),
+            subscriptions: Vec::new(),
             events: Vec::new(),
+            input_acks: Vec::new(),
+            method_responses: HashMap::new(),
+            invocations: Vec::new(),
             connection: None,
+            next_packet_id: 0,
+            next_request_id: 0,
         }));
         let changed = Arc::new(Notify::new());
         let acceptor = pki.acceptor();
         let key = workload.key();
 
         let mqtt = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let https = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mqtt_port = mqtt.local_addr().unwrap().port();
+        let https_port = https.local_addr().unwrap().port();
 
         let hub = Hub {
             state: Arc::clone(&state),
             changed: Arc::clone(&changed),
             key: key.into(),
         };
-        let mqtt_task = tokio::spawn(async move {
-            while let Ok((tcp, _)) = mqtt.accept().await {
+        let mqtt_task = {
+            let (hub, acceptor) = (hub.clone(), acceptor.clone());
+            tokio::spawn(async move {
+                while let Ok((tcp, _)) = mqtt.accept().await {
+                    let (hub, acceptor) = (hub.clone(), acceptor.clone());
+                    tokio::spawn(async move {
+                        if let Ok(stream) = acceptor.accept(tcp).await {
+                            hub.serve_mqtt(stream).await;
+                        }
+                    });
+                }
+            })
+        };
+        let https_task = tokio::spawn(async move {
+            while let Ok((tcp, _)) = https.accept().await {
                 let (hub, acceptor) = (hub.clone(), acceptor.clone());
                 tokio::spawn(async move {
                     if let Ok(stream) = acceptor.accept(tcp).await {
-                        hub.serve_mqtt(stream).await;
+                        hub.serve_invocation(stream).await;
                     }
                 });
             }
@@ -347,9 +388,10 @@ impl FakeEdgeHub {
         Self {
             workload,
             mqtt_port,
+            https_port,
             state,
             changed,
-            tasks: vec![mqtt_task],
+            tasks: vec![mqtt_task, https_task],
         }
     }
 
@@ -357,7 +399,9 @@ impl FakeEdgeHub {
     pub(crate) fn options(&self) -> ClientOptions {
         ClientOptions {
             gateway_port: self.mqtt_port,
+            method_port: self.https_port,
             connect_timeout: Duration::from_secs(5),
+            operation_timeout: Duration::from_secs(5),
             ..ClientOptions::default()
         }
     }
@@ -400,6 +444,109 @@ impl FakeEdgeHub {
         }
     }
 
+    // Traffic from the hub ----------------------------------------------
+
+    /// Routes a message to one of the module's inputs (QoS 1). Returns its packet id.
+    pub(crate) fn send_input(
+        &self,
+        input: &str,
+        properties: &[(&str, &str)],
+        payload: &[u8],
+    ) -> u16 {
+        let bag = properties
+            .iter()
+            .map(|(k, v)| {
+                format!(
+                    "{}={}",
+                    utf8_percent_encode(k, NON_ALPHANUMERIC),
+                    utf8_percent_encode(v, NON_ALPHANUMERIC)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("&");
+        let mut state = lock(&self.state);
+        state.next_packet_id = state.next_packet_id.wrapping_add(1).max(1);
+        let packet_id = state.next_packet_id;
+        let topic = format!("devices/{DEVICE}/modules/{MODULE}/inputs/{input}/{bag}");
+        let publish = Publish {
+            topic,
+            payload: Bytes::copy_from_slice(payload),
+            qos: QoS::AtLeastOnce,
+            packet_id,
+            dup: false,
+        };
+        state
+            .connection
+            .as_ref()
+            .expect("no connection to send the input on")
+            .send(Control::Send(Packet::Publish(publish)))
+            .unwrap();
+        packet_id
+    }
+
+    /// Applies a desired properties patch and pushes it to the module when
+    /// connected. Returns the new version.
+    pub(crate) fn update_desired(&self, patch: &Value) -> i64 {
+        self.change_desired(patch, true)
+    }
+
+    /// Applies a patch without notifying the module, as a patch lost while
+    /// the module was disconnected.
+    pub(crate) fn update_desired_silently(&self, patch: &Value) -> i64 {
+        self.change_desired(patch, false)
+    }
+
+    fn change_desired(&self, patch: &Value, push: bool) -> i64 {
+        let mut state = lock(&self.state);
+        merge(&mut state.desired, patch);
+        let version = state.desired["$version"].as_i64().unwrap() + 1;
+        state.desired["$version"] = json!(version);
+        if push {
+            if let Some(connection) = &state.connection {
+                let mut body = patch.clone();
+                body["$version"] = json!(version);
+                let publish = Publish {
+                    topic: format!("$iothub/twin/PATCH/properties/desired/?$version={version}"),
+                    payload: Bytes::from(body.to_string()),
+                    qos: QoS::AtMostOnce,
+                    packet_id: 0,
+                    dup: false,
+                };
+                let _ = connection.send(Control::Send(Packet::Publish(publish)));
+            }
+        }
+        version
+    }
+
+    /// Calls a direct method on the module and waits for its answer.
+    pub(crate) async fn call_method(&self, name: &str, payload: &Value) -> (u16, Value) {
+        let request_id = {
+            let mut state = lock(&self.state);
+            state.next_request_id += 1;
+            let request_id = state.next_request_id.to_string();
+            let publish = Publish {
+                topic: format!("$iothub/methods/POST/{name}/?$rid={request_id}"),
+                payload: Bytes::from(payload.to_string()),
+                qos: QoS::AtMostOnce,
+                packet_id: 0,
+                dup: false,
+            };
+            state
+                .connection
+                .as_ref()
+                .expect("no connection to call on")
+                .send(Control::Send(Packet::Publish(publish)))
+                .unwrap();
+            request_id
+        };
+        let (status, body) = self
+            .wait_for("a method response", |state| {
+                state.method_responses.get(&request_id).cloned()
+            })
+            .await;
+        (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
     // Observations ----------------------------------------------------------
 
     pub(crate) fn connects(&self) -> Vec<ConnectRecord> {
@@ -410,9 +557,32 @@ impl FakeEdgeHub {
         lock(&self.state).events.clone()
     }
 
+    pub(crate) fn input_acks(&self) -> Vec<u16> {
+        lock(&self.state).input_acks.clone()
+    }
+
+    pub(crate) fn subscriptions(&self) -> Vec<Vec<String>> {
+        lock(&self.state).subscriptions.clone()
+    }
+
+    pub(crate) fn reported(&self) -> Value {
+        lock(&self.state).reported.clone()
+    }
+
+    pub(crate) fn invocations(&self) -> Vec<InvocationRecord> {
+        lock(&self.state).invocations.clone()
+    }
+
     pub(crate) async fn wait_events(&self, count: usize) -> Vec<Event> {
         self.wait_for("events", |state| {
             (state.events.len() >= count).then(|| state.events.clone())
+        })
+        .await
+    }
+
+    pub(crate) async fn wait_input_acks(&self, count: usize) -> Vec<u16> {
+        self.wait_for("input acknowledgements", |state| {
+            (state.input_acks.len() >= count).then(|| state.input_acks.clone())
         })
         .await
     }
@@ -559,6 +729,23 @@ impl Hub {
     fn handle(&self, packet: Packet) -> Vec<Packet> {
         match packet {
             Packet::PingReq => vec![Packet::PingResp],
+            Packet::Subscribe(subscribe) => {
+                let filters: Vec<String> = subscribe
+                    .filters
+                    .into_iter()
+                    .map(|(filter, _)| filter)
+                    .collect();
+                let granted = vec![Some(QoS::AtLeastOnce); filters.len()];
+                self.update(|state| state.subscriptions.push(filters));
+                vec![Packet::SubAck(SubAck {
+                    packet_id: subscribe.packet_id,
+                    granted,
+                })]
+            }
+            Packet::PubAck(packet_id) => {
+                self.update(|state| state.input_acks.push(packet_id));
+                Vec::new()
+            }
             Packet::Publish(publish) => self.handle_publish(publish),
             other => panic!("edgeHub does not expect {other:?} from a module"),
         }
@@ -593,8 +780,91 @@ impl Hub {
                 vec![Packet::PubAck(packet_id)]
             };
         }
+        if let Some(query) = topic.strip_prefix("$iothub/twin/GET/?") {
+            let request_id = query_value(query, "$rid");
+            let body = self
+                .update(|state| json!({ "desired": state.desired, "reported": state.reported }));
+            return vec![publish_qos0(
+                format!("$iothub/twin/res/200/?$rid={request_id}"),
+                body.to_string(),
+            )];
+        }
+        if let Some(query) = topic.strip_prefix("$iothub/twin/PATCH/properties/reported/?") {
+            let request_id = query_value(query, "$rid");
+            let Ok(patch) = serde_json::from_slice::<Value>(&publish.payload) else {
+                return vec![publish_qos0(
+                    format!("$iothub/twin/res/400/?$rid={request_id}"),
+                    String::new(),
+                )];
+            };
+            self.update(|state| {
+                merge(&mut state.reported, &patch);
+                let version = state.reported["$version"].as_i64().unwrap_or(0) + 1;
+                state.reported["$version"] = json!(version);
+            });
+            // edgeHub answers 204 without $version, unlike IoT Hub.
+            return vec![publish_qos0(
+                format!("$iothub/twin/res/204/?$rid={request_id}"),
+                String::new(),
+            )];
+        }
+        if let Some(rest) = topic.strip_prefix("$iothub/methods/res/") {
+            let (status, query) = rest.split_once("/?").unwrap();
+            let request_id = query_value(query, "$rid");
+            let status = status.parse().unwrap();
+            self.update(|state| {
+                state
+                    .method_responses
+                    .insert(request_id, (status, publish.payload))
+            });
+            return Vec::new();
+        }
         panic!("unexpected publish topic {topic}");
     }
+
+    async fn serve_invocation<S: AsyncRead + AsyncWrite + Unpin>(&self, mut stream: S) {
+        let Some(request) = read_http_request(&mut stream).await else {
+            return;
+        };
+        let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+        let caller = request.header("x-ms-edge-moduleid").map(str::to_owned);
+        self.update(|state| {
+            state.invocations.push(InvocationRecord {
+                path: request.path.clone(),
+                caller: caller.clone(),
+                body: body.clone(),
+            });
+        });
+        let token = request.header("authorization").map_or_else(
+            || Err("no token".into()),
+            |token| verify_token(token, &self.key),
+        );
+        let (status, answer) = if request.method != "POST" {
+            (405, json!({ "message": "method not allowed" }))
+        } else if token.is_err() || caller.as_deref() != Some(&format!("{DEVICE}/{MODULE}")) {
+            (401, json!({ "message": "Unauthorized" }))
+        } else if request.path
+            == format!("/twins/{DEVICE}/modules/echo/methods?api-version=2020-09-30")
+        {
+            (
+                200,
+                json!({ "status": 200, "payload": { "method": body["methodName"], "echo": body["payload"] } }),
+            )
+        } else {
+            (404, json!({ "message": "Device or module not found" }))
+        };
+        write_http_response(&mut stream, status, &answer).await;
+    }
+}
+
+fn publish_qos0(topic: String, payload: String) -> Packet {
+    Packet::Publish(Publish {
+        topic,
+        payload: Bytes::from(payload),
+        qos: QoS::AtMostOnce,
+        packet_id: 0,
+        dup: false,
+    })
 }
 
 async fn read_packet<R: AsyncRead + Unpin>(reader: &mut R, buf: &mut BytesMut) -> Option<Packet> {
@@ -650,6 +920,30 @@ fn hmac_base64(key: &[u8], data: &[u8]) -> String {
     STANDARD.encode(ring::hmac::sign(&key, data).as_ref())
 }
 
+/// JSON merge patch (RFC 7396), as the twin applies it: `null` removes.
+fn merge(target: &mut Value, patch: &Value) {
+    let (Some(target), Some(patch)) = (target.as_object_mut(), patch.as_object()) else {
+        return;
+    };
+    for (key, value) in patch {
+        if value.is_null() {
+            target.remove(key);
+        } else if value.is_object() && target.get(key).is_some_and(Value::is_object) {
+            merge(target.get_mut(key).unwrap(), value);
+        } else {
+            target.insert(key.clone(), value.clone());
+        }
+    }
+}
+
+fn query_value(query: &str, key: &str) -> String {
+    query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find_map(|(k, v)| (k == key).then(|| v.to_owned()))
+        .unwrap_or_default()
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
@@ -663,7 +957,17 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 struct HttpRequest {
     method: String,
     path: String,
+    headers: Vec<(String, String)>,
     body: Vec<u8>,
+}
+
+impl HttpRequest {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
 }
 
 async fn read_http_request<S: AsyncRead + Unpin>(stream: &mut S) -> Option<HttpRequest> {
@@ -704,7 +1008,12 @@ async fn read_http_request<S: AsyncRead + Unpin>(stream: &mut S) -> Option<HttpR
         }
         body.extend_from_slice(&chunk[..read]);
     }
-    Some(HttpRequest { method, path, body })
+    Some(HttpRequest {
+        method,
+        path,
+        headers,
+        body,
+    })
 }
 
 async fn write_http_response<S: AsyncWrite + Unpin>(stream: &mut S, status: u16, body: &Value) {
