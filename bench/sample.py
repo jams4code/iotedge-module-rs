@@ -17,9 +17,12 @@ Writes one row per running container per second:
     mem_available_kb  MemAvailable of the host, KiB
 
 A container that is not running is skipped; a recreated one is picked up
-again by name. It reads files only, apart from one `docker ps` every ten
-seconds to map names to cgroups, and runs until interrupted. Standard
-library only; the cgroup layout is Docker's systemd driver on cgroup v2.
+again by name. It reads files only. A background thread runs `docker ps`
+every ten seconds to map names to cgroups, so a Docker daemon slowed down by
+memory pressure does not stop the sampling. When the host itself stalls,
+the missed seconds are skipped rather than written late in a burst. Runs
+until interrupted. Standard library only; the cgroup layout is Docker's
+systemd driver on cgroup v2.
 """
 
 import csv
@@ -27,6 +30,7 @@ import datetime
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -34,12 +38,13 @@ CGROUPS = Path("/sys/fs/cgroup/system.slice")
 FIELDS = ["time", "container", "memory_current", "memory_peak", "anon", "file", "cpu_usec",
           "vmrss_kb", "rssanon_kb", "mem_available_kb"]
 REMAP_EVERY = 10  # seconds
+DOCKER_TIMEOUT = 60  # seconds; a slower answer is dropped and the last map kept
 
 
 def containers(names):
     """Maps each wanted name to its cgroup directory, for those running."""
     out = subprocess.run(["docker", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}"],
-                         capture_output=True, text=True, check=True).stdout
+                         capture_output=True, text=True, check=True, timeout=DOCKER_TIMEOUT).stdout
     found = {}
     for line in out.splitlines():
         cid, name = line.split(" ", 1)
@@ -56,6 +61,16 @@ def keyed(path, keys):
         if len(parts) == 2 and parts[0] in keys:
             values[parts[0]] = int(parts[1].split()[0])
     return values
+
+
+def remap_forever(names, state):
+    """Keeps state["cgroups"] current; runs in its own thread."""
+    while True:
+        try:
+            state["cgroups"] = containers(names)
+        except (subprocess.SubprocessError, OSError):
+            pass  # keep the last map; the next attempt may succeed
+        time.sleep(REMAP_EVERY)
 
 
 def sample(name, cgroup, now, available):
@@ -82,22 +97,22 @@ def main(output, names):
         writer = csv.DictWriter(handle, FIELDS)
         if handle.tell() == 0:
             writer.writeheader()
-        cgroups, mapped_at = {}, 0.0
+        state = {"cgroups": {}}
+        threading.Thread(target=remap_forever, args=(names, state), daemon=True).start()
         tick = time.monotonic()
         while True:
-            if time.monotonic() - mapped_at >= REMAP_EVERY:
-                cgroups, mapped_at = containers(names), time.monotonic()
             now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds")
             available = keyed(Path("/proc/meminfo"), {"MemAvailable"})["MemAvailable"]
-            for name, cgroup in list(cgroups.items()):
+            for name, cgroup in state["cgroups"].items():
                 try:
                     writer.writerow(sample(name, cgroup, now, available))
                 except (FileNotFoundError, ProcessLookupError, IndexError):
-                    # Stopped or recreated since the last mapping.
-                    del cgroups[name]
-                    mapped_at = 0.0
+                    pass  # stopped or recreated since the last map; the next map has it
             tick += 1.0
-            time.sleep(max(0.0, tick - time.monotonic()))
+            delay = tick - time.monotonic()
+            if delay < 0:
+                tick, delay = time.monotonic(), 0.0  # the host stalled: skip, do not catch up
+            time.sleep(delay)
 
 
 if __name__ == "__main__":

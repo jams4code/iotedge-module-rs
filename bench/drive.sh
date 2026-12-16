@@ -23,6 +23,10 @@
 # are driven from here. Each gateway needs this repository at ~/rs and the
 # images built with interop/build-images.sh. Configurations: see
 # bench/manifest.py.
+#
+# Each gateway goes through the list on its own, in parallel with the others,
+# so a gateway slowed down by memory pressure does not stretch the phases of
+# another.
 
 set -euo pipefail
 
@@ -53,7 +57,26 @@ RUN_LENGTH=$((WARMUP + IDLE + STEADY + FAST + PEAK + SETTLE + OUTAGE + AFTER + 3
 
 config="" run=""
 utc() { date -u +%FT%TZ; }
-gw() { ssh ${SSH_CONFIG:+-F "$SSH_CONFIG"} -o BatchMode=yes "$host" "$@"; }
+gw_once() {
+  ssh ${SSH_CONFIG:+-F "$SSH_CONFIG"} -o BatchMode=yes -o ConnectTimeout=15 \
+    -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$host" "$@"
+}
+# Runs a command on the gateway. A lost connection (ssh exits with 255) is
+# retried for up to ten minutes, so a run survives the driving machine
+# changing network. A command that fails on the gateway is not retried, and
+# only commands that are safe to run twice go through here: the outage uses
+# gw_once.
+gw() {
+  local attempt status
+  for attempt in $(seq 1 40); do
+    status=0
+    gw_once "$@" || status=$?
+    [ "$status" -ne 255 ] && return "$status"
+    echo "$(utc) $device ssh failed (attempt $attempt), retrying" >&2
+    sleep 15
+  done
+  return 255
+}
 event() {
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(utc)" "$device" "$config" "$run" "$1" "${2:-}" >>"$events"
   echo "$(utc) $device $config/$run $1 ${2:-}"
@@ -152,7 +175,7 @@ hold() {
   local margin
   margin=$(seconds 30)
   sleep "$margin"
-  each counts settled
+  counts settled
   sleep $(($1 > margin ? $1 - margin : 0))
 }
 
@@ -171,15 +194,24 @@ phase() {
 }
 
 outage() {
-  local line m first listening=""
+  local line m first stopped="" listening=""
   while read -r line; do
     event "outage-${line%% *}" "${line#* }"
-    [ "${line%% *}" = listening ] && listening=${line#* }
-  done < <(gw "~/rs/bench/outage.sh $OUTAGE")
+    case "${line%% *}" in
+      stopped) stopped=${line#* } ;;
+      listening) listening=${line#* } ;;
+    esac
+  done < <(gw_once "~/rs/bench/outage.sh $OUTAGE")
   for m in $(modules "$config"); do
     first=$(gw "for i in \$(seq 1 180); do l=\$(docker logs -t --since '$listening' $m 2>&1 | grep -m1 'Sending message') && break; sleep 1; done
                 echo \"\${l%% *}\"")
     event "recovered-$m" "$first"
+  done
+  # Keeps what each module and edgeHub logged from the stop to now, without
+  # the per-message lines, so a slow recovery can be explained afterwards.
+  for m in $(modules "$config") edgeHub; do
+    gw "docker logs -t --since '$stopped' $m 2>&1 | grep -vE 'Sending message|Request (starting|finished)' | head -n 400" \
+      >"$out/$device/$config-$run-$m-outage.log" 2>&1 || true
   done
 }
 
@@ -206,32 +238,39 @@ sys.exit(0 if now + datetime.timedelta(seconds=int(sys.argv[2])) <= deadline els
 EOF
 }
 
-each preflight
+# The whole list on one gateway ($device, $host).
+session() {
+  local item
+  preflight
+  for item in "$@"; do
+    config=${item%%:*} run=${item#*:}
+    if ! fits_before_deadline; then
+      echo "$(utc) $device stopping: $item would end after $DEADLINE UTC"
+      break
+    fi
+    deploy "$config"
+    # shellcheck disable=SC2046
+    settle $(modules "$config")
+    first_message
+    sleep "$WARMUP"
+    phase idle '{"SendData": false}'
+    hold "$IDLE"
+    phase steady '{"SendData": true, "SendInterval": 5}'
+    hold "$STEADY"
+    phase fast '{"SendInterval": 1}'
+    hold "$FAST"
+    phase peak '{"SendInterval": 0}'
+    hold "$PEAK"
+    phase recovery '{"SendInterval": 1}'
+    sleep "$SETTLE"
+    outage
+    sleep "$AFTER"
+    teardown
+  done
+  echo "$(utc) $device done"
+}
 
 for item in "$@"; do
-  config=${item%%:*} run=${item#*:}
-  modules "$config" >/dev/null
-  if ! fits_before_deadline; then
-    echo "$(utc) stopping: $item would end after $DEADLINE UTC"
-    break
-  fi
-  each deploy "$config"
-  # shellcheck disable=SC2046
-  each settle $(modules "$config")
-  each first_message
-  sleep "$WARMUP"
-  each phase idle '{"SendData": false}'
-  hold "$IDLE"
-  each phase steady '{"SendData": true, "SendInterval": 5}'
-  hold "$STEADY"
-  each phase fast '{"SendInterval": 1}'
-  hold "$FAST"
-  each phase peak '{"SendInterval": 0}'
-  hold "$PEAK"
-  each phase recovery '{"SendInterval": 1}'
-  sleep "$SETTLE"
-  each outage
-  sleep "$AFTER"
-  each teardown
+  modules "${item%%:*}" >/dev/null
 done
-echo "$(utc) done"
+each session "$@"

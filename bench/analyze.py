@@ -50,13 +50,21 @@ def read_events(dirs):
 
 
 def read_samples(dirs):
+    """Reads the sampler's rows, one per container per second at most.
+
+    An older sampler, held up by a stalled Docker daemon, caught up by writing
+    the missed seconds in a burst; rows less than half a second after the
+    previous one for the same container are dropped so each second counts once.
+    """
     samples = defaultdict(list)  # (device, container) -> [(time, row)]
     for d in dirs:
         for path in sorted(d.glob("*/samples-*.csv")):
             device = path.parent.name
             with open(path, newline="") as handle:
                 for row in csv.DictReader(handle):
-                    samples[(device, row["container"])].append((when(row["time"]), row))
+                    rows, t = samples[(device, row["container"])], when(row["time"])
+                    if not rows or (t - rows[-1][0]).total_seconds() >= 0.5:
+                        rows.append((t, row))
     return samples
 
 
