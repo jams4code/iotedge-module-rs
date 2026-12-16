@@ -17,7 +17,7 @@ repository = "https://github.com/jams4code/iotedge-module-rs"
 [workspace.dependencies]
 iotedge-module = { path = "crates/iotedge-module", version = "0.1.0" }
 
-base64 = "0.22"
+base64 = "0.23"
 bytes = "1"
 fastrand = "2"
 http-body-util = "0.1"
