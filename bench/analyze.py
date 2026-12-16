@@ -4,7 +4,8 @@
 Usage: python3 bench/analyze.py <results-dir> [<results-dir> ...]
 
 Each results directory holds what bench/drive.sh wrote (events.tsv) and, per
-gateway, the sampler's CSV copied from it (<device>/samples-*.csv). Several
+gateway, the sampler's CSV copied from it (<device>/samples-*.csv, or the same
+gzip-compressed as samples-*.csv.gz, the form the repository keeps). Several
 directories (sessions on different days) are read together.
 
 Prints, per gateway, one table per configuration with the median of the runs
@@ -19,6 +20,7 @@ throughput is the growth of the logged sequence number over the window.
 
 import csv
 import datetime as dt
+import gzip
 import re
 import statistics
 import sys
@@ -58,9 +60,10 @@ def read_samples(dirs):
     """
     samples = defaultdict(list)  # (device, container) -> [(time, row)]
     for d in dirs:
-        for path in sorted(d.glob("*/samples-*.csv")):
+        for path in sorted(d.glob("*/samples-*.csv*")):
             device = path.parent.name
-            with open(path, newline="") as handle:
+            opener = gzip.open if path.suffix == ".gz" else open
+            with opener(path, "rt", newline="") as handle:
                 for row in csv.DictReader(handle):
                     rows, t = samples[(device, row["container"])], when(row["time"])
                     if not rows or (t - rows[-1][0]).total_seconds() >= 0.5:
