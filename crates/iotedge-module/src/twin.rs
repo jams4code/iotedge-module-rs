@@ -23,8 +23,9 @@ impl Twin {
 /// Whether an update carries the whole desired document or a patch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateKind {
-    /// The complete desired properties. Sent first, and again when patches
-    /// were missed.
+    /// The complete desired properties. Sent first, and again after a
+    /// reconnect when they changed while the module was disconnected, or
+    /// when patches were missed.
     Full,
     /// A patch with the next version: only the changed properties. A
     /// property set to `null` was removed.
