@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-16
+
 ### Added
 
 - `ModuleClient` for IoT Edge modules: identity from the workload API, MQTT over TLS to edgeHub, verified against the runtime's trust bundle.
@@ -19,3 +21,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `bench/`: the benchmark's deployments, phase driver, edgeHub outage and once-per-second cgroup sampler.
 - `interop/outage-tests.sh` and `interop/check_outage.py`: outage tests O1 (cloud lost) and O2 (edgeHub stopped), with their deployment and a checker.
 - The crate package carries both licence texts.
+
+[Unreleased]: https://github.com/jams4code/iotedge-module-rs/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/jams4code/iotedge-module-rs/releases/tag/v0.1.0
