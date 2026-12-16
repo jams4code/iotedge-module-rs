@@ -137,4 +137,14 @@ python3 interop/check.py interop/results/<date>-<arch>
 
 `collect.sh` keeps the host and runtime versions, the image behind each container and every module's log, replaces the hub's host name, and stops if it finds anything that looks like a key or token. `check.py` gives a verdict for I1 to I6 with the counts behind it. I7 to I10 are checked from the hub side with the commands above and recorded in the run's `README.md`.
 
+The outage tests run from the machine with `az`, one gateway and one test at a time:
+
+```sh
+HUB=<hub> DEVICE=<device> HOST=<ssh host> RUST_REV=<rev> \
+  interop/outage-tests.sh interop/results/<date>-outage o2
+python3 interop/check_outage.py interop/results/<date>-outage/o2-<device>
+```
+
+The script deploys `machineTelemetry` and the probe with the test's routes ([outage-manifest.py](../interop/outage-manifest.py)), runs the outage, collects the logs, the module's `getSnapshot` answer and its reported properties, then removes the modules. O2 takes about six minutes. O1 takes about 20 minutes: it needs `sudo` on the gateway for the `iptables` rule, which it removes even when interrupted, then reads back every reading the hub received. `check_outage.py` prints the measures of the test's table and a verdict for each expectation above.
+
 Commit each run under `interop/results/<date>-<arch>/` and replace "pending" with the outcome and a link. A failing scenario stays in the table with what happened and the issue that tracks it.

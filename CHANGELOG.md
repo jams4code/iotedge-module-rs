@@ -17,3 +17,4 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `interop-probe`, which records every message it receives with its metadata, sends properties that need escaping and calls methods on other modules, for the tests against Microsoft's C# modules.
 - `interop/`: builds every image the interoperability tests deploy (Microsoft's test modules from their tag), the deployment, log collection and a checker for scenarios I1 to I6.
 - `bench/`: the benchmark's deployments, phase driver, edgeHub outage and once-per-second cgroup sampler.
+- `interop/outage-tests.sh` and `interop/check_outage.py`: outage tests O1 (cloud lost) and O2 (edgeHub stopped), with their deployment and a checker.
