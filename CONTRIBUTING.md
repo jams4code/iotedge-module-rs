@@ -8,7 +8,7 @@ For anything larger than a small fix, open an issue first and describe the chang
 
 ## Building and testing
 
-Rust stable. No Azure account, IoT Edge runtime or network access is needed.
+Rust stable. No Azure account, IoT Edge runtime or network access is needed: the tests run against a fake edgeHub and a fake workload API in `crates/iotedge-module/src/testkit.rs`.
 
 ```sh
 cargo test --workspace
