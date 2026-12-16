@@ -19,7 +19,7 @@ import re
 import sys
 from pathlib import Path
 
-RECONNECT_CEILING_S = 30  # ClientOptions::default().reconnect.max_delay
+RECONNECT_CEILING_S = 10  # ClientOptions::default().reconnect.max_delay
 
 
 def when(text):

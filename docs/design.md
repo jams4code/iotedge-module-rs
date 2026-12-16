@@ -144,7 +144,7 @@ An application that applies each update in order, and treats `Full` as a replace
 | edgeHub restart | Same as connection lost; every module on the gateway reconnects at once, which is what the jitter is for |
 | `shutdown(deadline)` | Stop new sends, flush until the deadline, DISCONNECT, return what was not delivered |
 
-Reconnect delays grow from 500 ms to a 30 second ceiling. Attempt `n` waits a random time in `[c/2, c]` where `c = min(max, initial × 2^n)`. Keeping half the ceiling as a floor avoids a burst of near-zero retries when many modules reconnect together; the random half spreads them.
+Reconnect delays grow from 500 ms to a 10 second ceiling, the ceiling of the default retry policy of Microsoft's C# device SDK. The first version used 30 seconds and recovered in 16 to 19 seconds after an edgeHub restart, against 6 to 8 for the C# module: the module was asleep when edgeHub came back (see the [benchmark](benchmark.md)). One connection attempt, TLS and MQTT included, is abandoned after 10 seconds. Attempt `n` waits a random time in `[c/2, c]` where `c = min(max, initial × 2^n)`. Keeping half the ceiling as a floor avoids a burst of near-zero retries when many modules reconnect together; the random half spreads them.
 
 `Error::is_transient()` tells the application whether retrying the same call later can succeed: true for connection, TLS, workload, timeout and queue errors, and for twin or invocation statuses 429 and 5xx.
 

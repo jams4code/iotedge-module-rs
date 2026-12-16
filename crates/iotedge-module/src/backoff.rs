@@ -17,11 +17,15 @@ pub struct ReconnectPolicy {
     pub max_delay: Duration,
 }
 
+/// 500 ms for the first retry, 10 s at most: the ceiling of the default retry
+/// policy of Microsoft's C# device SDK. edgeHub usually listens again a few
+/// seconds after a restart, and a longer ceiling makes modules sleep through
+/// its return.
 impl Default for ReconnectPolicy {
     fn default() -> Self {
         Self {
             initial_delay: Duration::from_millis(500),
-            max_delay: Duration::from_secs(30),
+            max_delay: Duration::from_secs(10),
         }
     }
 }
@@ -107,6 +111,14 @@ mod tests {
         for _ in 0..1_000 {
             assert!(backoff.next_delay() <= ReconnectPolicy::default().max_delay);
         }
+    }
+
+    #[test]
+    fn default_delays_stay_between_five_and_ten_seconds_once_capped() {
+        let mut backoff = Backoff::with_seed(ReconnectPolicy::default(), 5);
+        let delays: Vec<_> = (0..20).map(|_| backoff.next_delay()).collect();
+        assert!(delays.iter().all(|delay| *delay <= Duration::from_secs(10)));
+        assert!(delays[19] >= Duration::from_secs(5));
     }
 
     #[test]

@@ -68,7 +68,9 @@ pub struct ClientOptions {
     pub token_ttl: Duration,
     /// Delays between reconnection attempts.
     pub reconnect: ReconnectPolicy,
-    /// Deadline for one connection attempt, TLS and MQTT included (default 30 s).
+    /// Deadline for one connection attempt, TLS and MQTT included (default 10 s).
+    /// edgeHub is local: an attempt that takes longer is retried after the
+    /// reconnect delay instead of holding the module back.
     pub connect_timeout: Duration,
     /// Method calls waiting for the application; more are answered with 503 (default 16).
     pub method_queue: usize,
@@ -92,7 +94,7 @@ impl Default for ClientOptions {
             keep_alive: Duration::from_secs(60),
             token_ttl: Duration::from_secs(3600),
             reconnect: ReconnectPolicy::default(),
-            connect_timeout: Duration::from_secs(30),
+            connect_timeout: Duration::from_secs(10),
             method_queue: 16,
             workload_timeout: Duration::from_secs(10),
             gateway_port: 8883,

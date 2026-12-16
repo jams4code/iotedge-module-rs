@@ -85,7 +85,7 @@ Expected:
 
 - The module reports `Disconnected` with the reason and the next retry delay; it does not exit.
 - Sends queue up to the configured limits; beyond them `try_queue_output` rejects and the module counts the drops.
-- When edgeHub is back, the module reconnects within the backoff ceiling (30 seconds), re-sends unacknowledged messages, resubscribes and reconciles the twin.
+- When edgeHub is back, the module reconnects within the backoff ceiling (10 seconds), re-sends unacknowledged messages, resubscribes and reconciles the twin.
 - A desired property changed during the outage is applied after reconnecting.
 
 | Measure | amd64 | arm64 |

@@ -10,7 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Routed messages: `send_output`, `queue_output`, `try_queue_output` and `inputs`, with system and application properties.
 - Module twin: `twin`, `update_reported`, and a `desired_properties` stream reconciled after every reconnect and on version gaps.
 - Direct methods: `direct_methods`, and `invoke_module_method` / `invoke_device_method` through edgeHub.
-- Recovery: reconnect with backoff and jitter, token renewal, resubscription, re-send of unacknowledged messages.
+- Recovery: reconnect with backoff and jitter (500 ms to 10 s), token renewal, resubscription, re-send of unacknowledged messages.
 - Limits: send and input queues bounded by count and bytes, in-flight window, send timeout, `shutdown` with a report of undelivered messages.
 - `machine-telemetry` reference module with a Dockerfile for amd64 and arm64 and a deployment manifest.
 - `simulated-temperature-sensor`, a port of Microsoft's `SimulatedTemperatureSensor` 1.6.8, so the benchmark can run Microsoft's unmodified image against it.
