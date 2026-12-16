@@ -1,0 +1,26 @@
+[package]
+name = "iotedge-module"
+description = "Native async Rust client for Azure IoT Edge modules: runtime identity, routed messages, module twin and direct methods over MQTT/TLS. Community-maintained."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["iot-edge", "azure", "iot", "mqtt", "edge"]
+categories = ["network-programming", "asynchronous", "embedded"]
+
+[dependencies]
+bytes.workspace = true
+percent-encoding.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+
+[dev-dependencies]
+fastrand.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "test-util", "time"] }
+
+[lints]
+workspace = true

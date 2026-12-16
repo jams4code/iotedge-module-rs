@@ -1,0 +1,2 @@
+# Product names used in prose, not identifiers. ".." keeps clippy's defaults.
+doc-valid-idents = ["IoT", "QoS", "edgeHub", "edgeAgent", "OPC", ".."]
