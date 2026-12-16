@@ -2,7 +2,7 @@
 # Builds every image the interoperability tests deploy, for the host's
 # architecture, on the gateway itself:
 #
-#   - the three Rust samples, from the checkout this script is in, tagged with
+#   - the Rust samples, from the checkout this script is in, tagged with
 #     its short commit id;
 #   - Microsoft's TemperatureFilter, DirectMethodSender and DirectMethodReceiver
 #     test modules, unmodified, from the Azure/iotedge tag below. Microsoft does
@@ -24,7 +24,7 @@ MS_TAG=1.6.8
 MS_COMMIT=dce73b65ab52da2126a1feab6231fa1c707ac8a4
 SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:10.0
 MS_MODULES=(TemperatureFilter DirectMethodSender DirectMethodReceiver)
-RUST_SAMPLES=(simulated-temperature-sensor interop-probe machine-telemetry)
+RUST_SAMPLES=(simulated-temperature-sensor interop-probe machine-telemetry temperature-filter direct-method-sender direct-method-receiver)
 
 repo=$(git rev-parse --show-toplevel)
 work=${1:-$HOME/azure-iotedge-$MS_TAG}
