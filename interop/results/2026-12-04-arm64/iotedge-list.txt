@@ -1,0 +1,9 @@
+NAME                  STATUS           DESCRIPTION      Config
+DirectMethodReceiver  running          Up 2 hours       iotedge-interop/directmethodreceiver:1.6.8
+DirectMethodSender    running          Up 2 hours       iotedge-interop/directmethodsender:1.6.8
+TemperatureFilter     running          Up 2 hours       iotedge-interop/temperaturefilter:1.6.8
+csharpSensor          running          Up 2 hours       mcr.microsoft.com/azureiotedge-simulated-temperature-sensor:1.6.8
+edgeAgent             running          Up 2 hours       mcr.microsoft.com/azureiotedge-agent:1.6
+edgeHub               running          Up 2 hours       mcr.microsoft.com/azureiotedge-hub:1.6
+interopProbe          running          Up 2 hours       iotedge-interop/interop-probe:55024dc
+rustSensor            running          Up 2 hours       iotedge-interop/simulated-temperature-sensor:55024dc

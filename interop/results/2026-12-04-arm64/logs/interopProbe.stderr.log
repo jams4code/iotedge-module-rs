@@ -1,0 +1,9 @@
+2026-12-04T11:24:08.912147Z  INFO interop-probe started settings=Settings { send_interval: Some(10s), target_module: Some("DirectMethodReceiver"), method: "HelloWorldMethod", invoke_interval: 10s }
+2026-12-04T11:24:09.190922Z  WARN cannot connect to edgeHub error=cannot reach edgeHub at iotlab-gw-arm64:8883: Connection refused (os error 111) retry_in=468.534082ms attempt=1
+2026-12-04T11:24:09.874129Z  WARN cannot connect to edgeHub error=cannot reach edgeHub at iotlab-gw-arm64:8883: Connection refused (os error 111) retry_in=712.685703ms attempt=2
+2026-12-04T11:24:10.694184Z  WARN cannot connect to edgeHub error=cannot reach edgeHub at iotlab-gw-arm64:8883: Connection refused (os error 111) retry_in=1.035148205s attempt=3
+2026-12-04T11:24:11.831428Z  WARN cannot connect to edgeHub error=cannot reach edgeHub at iotlab-gw-arm64:8883: Connection refused (os error 111) retry_in=3.87684781s attempt=4
+2026-12-04T11:24:16.089718Z  WARN cannot connect to edgeHub error=cannot reach edgeHub at iotlab-gw-arm64:8883: Connection refused (os error 111) retry_in=5.217677508s attempt=5
+2026-12-04T11:24:21.431195Z  INFO connected to edgeHub epoch=1 replayed=0
+2026-12-04T12:12:21.602556Z  INFO connected to edgeHub epoch=2 replayed=0
+2026-12-04T13:00:21.937672Z  INFO connected to edgeHub epoch=3 replayed=0

@@ -1,0 +1,1067 @@
+Starting event monitor, use ctrl-c to stop...
+{
+    "event": {
+        "origin": "iotlab-gw-arm64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "87",
+                "batchId": "f18d4d42-2ba5-46d1-8d51-233a5560c72b"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-arm64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802431801962",
+            "iothub_enqueuedtime": 1796383817905,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 0,
+            "x_opt_offset": "0",
+            "x_opt_enqueued_time": 1796383818009
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.24236415593654,
+                "pressure": 1.027611106372517
+            },
+            "ambient": {
+                "temperature": 20.659420621598713,
+                "humidity": 25
+            },
+            "timeCreated": "2026-12-04T11:30:17.8822709Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-amd64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "76",
+                "batchId": "3bf53b81-2008-4168-9114-e7c3ea200265"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-amd64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802461333428",
+            "iothub_enqueuedtime": 1796383821281,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 1,
+            "x_opt_offset": "664",
+            "x_opt_enqueued_time": 1796383821462
+        },
+        "payload": {
+            "machine": {
+                "temperature": 22.124425909239175,
+                "pressure": 1.1280991542171213
+            },
+            "ambient": {
+                "temperature": 20.86534164144744,
+                "humidity": 24
+            },
+            "timeCreated": "2026-12-04T11:30:21.2496947Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-arm64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "88",
+                "batchId": "f18d4d42-2ba5-46d1-8d51-233a5560c72b"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-arm64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802431801962",
+            "iothub_enqueuedtime": 1796383822887,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 2,
+            "x_opt_offset": "1328",
+            "x_opt_enqueued_time": 1796383822978
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.900437368910815,
+                "pressure": 1.102581472407561
+            },
+            "ambient": {
+                "temperature": 20.633748080610584,
+                "humidity": 25
+            },
+            "timeCreated": "2026-12-04T11:30:22.8863191Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-amd64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "77",
+                "batchId": "3bf53b81-2008-4168-9114-e7c3ea200265"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-amd64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802461333428",
+            "iothub_enqueuedtime": 1796383826261,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 3,
+            "x_opt_offset": "1992",
+            "x_opt_enqueued_time": 1796383826400
+        },
+        "payload": {
+            "machine": {
+                "temperature": 22.37550286085794,
+                "pressure": 1.1567028575660943
+            },
+            "ambient": {
+                "temperature": 21.496324166569927,
+                "humidity": 24
+            },
+            "timeCreated": "2026-12-04T11:30:26.2539575Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-arm64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "89",
+                "batchId": "f18d4d42-2ba5-46d1-8d51-233a5560c72b"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-arm64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802431801962",
+            "iothub_enqueuedtime": 1796383827887,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 4,
+            "x_opt_offset": "2656",
+            "x_opt_enqueued_time": 1796383828025
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.57770468278939,
+                "pressure": 1.0658144575329682
+            },
+            "ambient": {
+                "temperature": 20.89730961895536,
+                "humidity": 24
+            },
+            "timeCreated": "2026-12-04T11:30:27.8896078Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-amd64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "78",
+                "batchId": "3bf53b81-2008-4168-9114-e7c3ea200265"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-amd64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802461333428",
+            "iothub_enqueuedtime": 1796383831263,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 5,
+            "x_opt_offset": "3320",
+            "x_opt_enqueued_time": 1796383831400
+        },
+        "payload": {
+            "machine": {
+                "temperature": 22.123984540526703,
+                "pressure": 1.1280488717055737
+            },
+            "ambient": {
+                "temperature": 20.820125295502564,
+                "humidity": 24
+            },
+            "timeCreated": "2026-12-04T11:30:31.2566013Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-arm64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "90",
+                "batchId": "f18d4d42-2ba5-46d1-8d51-233a5560c72b"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-arm64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802431801962",
+            "iothub_enqueuedtime": 1796383832896,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 6,
+            "x_opt_offset": "3984",
+            "x_opt_enqueued_time": 1796383833072
+        },
+        "payload": {
+            "machine": {
+                "temperature": 22.068082973953416,
+                "pressure": 1.1216803388048195
+            },
+            "ambient": {
+                "temperature": 21.09630359113124,
+                "humidity": 25
+            },
+            "timeCreated": "2026-12-04T11:30:32.892243Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-amd64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "79",
+                "batchId": "3bf53b81-2008-4168-9114-e7c3ea200265"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-amd64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802461333428",
+            "iothub_enqueuedtime": 1796383836265,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 7,
+            "x_opt_offset": "4648",
+            "x_opt_enqueued_time": 1796383836353
+        },
+        "payload": {
+            "machine": {
+                "temperature": 22.409399154388097,
+                "pressure": 1.160564460626492
+            },
+            "ambient": {
+                "temperature": 20.522112206737997,
+                "humidity": 24
+            },
+            "timeCreated": "2026-12-04T11:30:36.2579322Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-arm64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "91",
+                "batchId": "f18d4d42-2ba5-46d1-8d51-233a5560c72b"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-arm64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802431801962",
+            "iothub_enqueuedtime": 1796383837898,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 8,
+            "x_opt_offset": "5312",
+            "x_opt_enqueued_time": 1796383838088
+        },
+        "payload": {
+            "machine": {
+                "temperature": 20.76555447283262,
+                "pressure": 0.9732910158923237
+            },
+            "ambient": {
+                "temperature": 21.467457080381166,
+                "humidity": 25
+            },
+            "timeCreated": "2026-12-04T11:30:37.8960605Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-amd64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "80",
+                "batchId": "3bf53b81-2008-4168-9114-e7c3ea200265"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-amd64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802461333428",
+            "iothub_enqueuedtime": 1796383841268,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 9,
+            "x_opt_offset": "5976",
+            "x_opt_enqueued_time": 1796383841353
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.701159945168065,
+                "pressure": 1.079878981095096
+            },
+            "ambient": {
+                "temperature": 20.922579224337944,
+                "humidity": 26
+            },
+            "timeCreated": "2026-12-04T11:30:41.260869Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-arm64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "92",
+                "batchId": "f18d4d42-2ba5-46d1-8d51-233a5560c72b"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-arm64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802431801962",
+            "iothub_enqueuedtime": 1796383842901,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 10,
+            "x_opt_offset": "6640",
+            "x_opt_enqueued_time": 1796383843025
+        },
+        "payload": {
+            "machine": {
+                "temperature": 20.55141344784187,
+                "pressure": 0.9488952029186941
+            },
+            "ambient": {
+                "temperature": 21.183927422545537,
+                "humidity": 24
+            },
+            "timeCreated": "2026-12-04T11:30:42.8998138Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-amd64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "81",
+                "batchId": "3bf53b81-2008-4168-9114-e7c3ea200265"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-amd64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802461333428",
+            "iothub_enqueuedtime": 1796383846270,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 11,
+            "x_opt_offset": "7304",
+            "x_opt_enqueued_time": 1796383846447
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.648759557449328,
+                "pressure": 1.0739093166714424
+            },
+            "ambient": {
+                "temperature": 20.980887617149357,
+                "humidity": 24
+            },
+            "timeCreated": "2026-12-04T11:30:46.2631931Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-arm64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "93",
+                "batchId": "f18d4d42-2ba5-46d1-8d51-233a5560c72b"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-arm64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802431801962",
+            "iothub_enqueuedtime": 1796383847905,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 12,
+            "x_opt_offset": "7968",
+            "x_opt_enqueued_time": 1796383848072
+        },
+        "payload": {
+            "machine": {
+                "temperature": 20.87213413238039,
+                "pressure": 0.9854330024230822
+            },
+            "ambient": {
+                "temperature": 20.514539205498924,
+                "humidity": 25
+            },
+            "timeCreated": "2026-12-04T11:30:47.9028748Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-amd64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "82",
+                "batchId": "3bf53b81-2008-4168-9114-e7c3ea200265"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-amd64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802461333428",
+            "iothub_enqueuedtime": 1796383851275,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 13,
+            "x_opt_offset": "8632",
+            "x_opt_enqueued_time": 1796383851416
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.200540499898064,
+                "pressure": 1.0228463860643364
+            },
+            "ambient": {
+                "temperature": 20.651049355855776,
+                "humidity": 25
+            },
+            "timeCreated": "2026-12-04T11:30:51.265196Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-arm64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "94",
+                "batchId": "f18d4d42-2ba5-46d1-8d51-233a5560c72b"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-arm64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802431801962",
+            "iothub_enqueuedtime": 1796383852909,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 14,
+            "x_opt_offset": "9296",
+            "x_opt_enqueued_time": 1796383853104
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.719398047153213,
+                "pressure": 1.0819567395491
+            },
+            "ambient": {
+                "temperature": 20.86366941205819,
+                "humidity": 25
+            },
+            "timeCreated": "2026-12-04T11:30:52.9059001Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-amd64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "83",
+                "batchId": "3bf53b81-2008-4168-9114-e7c3ea200265"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-amd64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802461333428",
+            "iothub_enqueuedtime": 1796383856273,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 15,
+            "x_opt_offset": "9960",
+            "x_opt_enqueued_time": 1796383856369
+        },
+        "payload": {
+            "machine": {
+                "temperature": 22.061884645561157,
+                "pressure": 1.1209742001272205
+            },
+            "ambient": {
+                "temperature": 21.414090996001015,
+                "humidity": 24
+            },
+            "timeCreated": "2026-12-04T11:30:56.2680197Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-arm64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "95",
+                "batchId": "f18d4d42-2ba5-46d1-8d51-233a5560c72b"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-arm64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802431801962",
+            "iothub_enqueuedtime": 1796383857913,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 16,
+            "x_opt_offset": "10624",
+            "x_opt_enqueued_time": 1796383858010
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.481262160212136,
+                "pressure": 1.0548273347077117
+            },
+            "ambient": {
+                "temperature": 21.31266110559077,
+                "humidity": 26
+            },
+            "timeCreated": "2026-12-04T11:30:57.9110601Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-amd64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "84",
+                "batchId": "3bf53b81-2008-4168-9114-e7c3ea200265"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-amd64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802461333428",
+            "iothub_enqueuedtime": 1796383861278,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 17,
+            "x_opt_offset": "11288",
+            "x_opt_enqueued_time": 1796383861448
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.87326649560977,
+                "pressure": 1.0994860564618725
+            },
+            "ambient": {
+                "temperature": 21.36168332881391,
+                "humidity": 25
+            },
+            "timeCreated": "2026-12-04T11:31:01.271175Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-arm64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "96",
+                "batchId": "f18d4d42-2ba5-46d1-8d51-233a5560c72b"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-arm64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802431801962",
+            "iothub_enqueuedtime": 1796383862911,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 18,
+            "x_opt_offset": "11952",
+            "x_opt_enqueued_time": 1796383863010
+        },
+        "payload": {
+            "machine": {
+                "temperature": 22.06141751446169,
+                "pressure": 1.1209209826601927
+            },
+            "ambient": {
+                "temperature": 21.03972651842747,
+                "humidity": 24
+            },
+            "timeCreated": "2026-12-04T11:31:02.9135646Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-amd64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "85",
+                "batchId": "3bf53b81-2008-4168-9114-e7c3ea200265"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-amd64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802461333428",
+            "iothub_enqueuedtime": 1796383866281,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 19,
+            "x_opt_offset": "12616",
+            "x_opt_enqueued_time": 1796383866416
+        },
+        "payload": {
+            "machine": {
+                "temperature": 22.054616145499644,
+                "pressure": 1.1201461431581872
+            },
+            "ambient": {
+                "temperature": 21.454904938952218,
+                "humidity": 26
+            },
+            "timeCreated": "2026-12-04T11:31:06.2730215Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-arm64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "97",
+                "batchId": "f18d4d42-2ba5-46d1-8d51-233a5560c72b"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-arm64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802431801962",
+            "iothub_enqueuedtime": 1796383867915,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 20,
+            "x_opt_offset": "13280",
+            "x_opt_enqueued_time": 1796383868057
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.657593579600967,
+                "pressure": 1.074915724258338
+            },
+            "ambient": {
+                "temperature": 21.21204519793226,
+                "humidity": 26
+            },
+            "timeCreated": "2026-12-04T11:31:07.915631Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-amd64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "86",
+                "batchId": "3bf53b81-2008-4168-9114-e7c3ea200265"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-amd64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802461333428",
+            "iothub_enqueuedtime": 1796383871281,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 21,
+            "x_opt_offset": "13944",
+            "x_opt_enqueued_time": 1796383871370
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.4075530362,
+                "pressure": 1.0464300927316454
+            },
+            "ambient": {
+                "temperature": 21.217229250872098,
+                "humidity": 24
+            },
+            "timeCreated": "2026-12-04T11:31:11.2755539Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-arm64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "98",
+                "batchId": "f18d4d42-2ba5-46d1-8d51-233a5560c72b"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-arm64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802431801962",
+            "iothub_enqueuedtime": 1796383872920,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 22,
+            "x_opt_offset": "14608",
+            "x_opt_enqueued_time": 1796383873073
+        },
+        "payload": {
+            "machine": {
+                "temperature": 22.852514729398948,
+                "pressure": 1.21104598183026
+            },
+            "ambient": {
+                "temperature": 20.53618409411463,
+                "humidity": 24
+            },
+            "timeCreated": "2026-12-04T11:31:12.9192265Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-amd64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "87",
+                "batchId": "3bf53b81-2008-4168-9114-e7c3ea200265"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-amd64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802461333428",
+            "iothub_enqueuedtime": 1796383876283,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 23,
+            "x_opt_offset": "15272",
+            "x_opt_enqueued_time": 1796383876385
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.22074489029767,
+                "pressure": 1.0251481520592283
+            },
+            "ambient": {
+                "temperature": 21.010161530766347,
+                "humidity": 26
+            },
+            "timeCreated": "2026-12-04T11:31:16.2779633Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-arm64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "99",
+                "batchId": "f18d4d42-2ba5-46d1-8d51-233a5560c72b"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-arm64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802431801962",
+            "iothub_enqueuedtime": 1796383877919,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 24,
+            "x_opt_offset": "15936",
+            "x_opt_enqueued_time": 1796383878026
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.722974700919583,
+                "pressure": 1.0823642064338765
+            },
+            "ambient": {
+                "temperature": 21.03403695079097,
+                "humidity": 24
+            },
+            "timeCreated": "2026-12-04T11:31:17.9216966Z"
+        }
+    }
+}
+{
+    "event": {
+        "origin": "iotlab-gw-amd64",
+        "module": "rustSensor",
+        "interface": "",
+        "component": "",
+        "properties": {
+            "system": {
+                "content_type": "application/json",
+                "content_encoding": "utf-8"
+            },
+            "application": {
+                "sequenceNumber": "88",
+                "batchId": "3bf53b81-2008-4168-9114-e7c3ea200265"
+            }
+        },
+        "annotations": {
+            "iothub_connection_device_id": "iotlab-gw-amd64",
+            "iothub_connection_module_id": "rustSensor",
+            "iothub_connection_auth_generation_id": "639319802461333428",
+            "iothub_enqueuedtime": 1796383881285,
+            "iothub_message_source": "Telemetry",
+            "iothub_connection_auth_method": "{\"scope\":\"module\",\"type\":\"sas\",\"issuer\":\"iothub\"}",
+            "x_opt_sequence_number_epoch": -1,
+            "x_opt_sequence_number": 25,
+            "x_opt_offset": "16600",
+            "x_opt_enqueued_time": 1796383881464
+        },
+        "payload": {
+            "machine": {
+                "temperature": 21.20378756464557,
+                "pressure": 1.0232163048330396
+            },
+            "ambient": {
+                "temperature": 20.61628959670002,
+                "humidity": 25
+            },
+            "timeCreated": "2026-12-04T11:31:21.2807314Z"
+        }
+    }
+}

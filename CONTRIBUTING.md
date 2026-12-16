@@ -30,7 +30,7 @@ CI also runs the tests on arm64, checks that the workspace builds on Rust 1.85, 
 
 ## Interop reports
 
-Results from real hardware are valuable. If you ran a module built on this crate on a gateway, open an issue with the IoT Edge version, architecture, what you ran and what you saw.
+Results from real hardware are valuable. If you ran the reference module or your own on a gateway, open an issue with the IoT Edge version, architecture, what you ran and what you saw. [docs/interop.md](docs/interop.md) and [docs/benchmark.md](docs/benchmark.md) describe the procedures used here.
 
 ## Licence
 

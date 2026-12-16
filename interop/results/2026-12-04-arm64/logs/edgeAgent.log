@@ -1,0 +1,156 @@
+2026-12-04 11:19:25  Starting Edge Agent
+2026-12-04 11:19:25  Creating UID 13622 as edgeagentuser
+2026-12-04 11:19:25  Creating storage folder: /tmp/edgeAgent
+2026-12-04 11:19:25  Creating backup folder: /tmp/edgeAgent_backup
+2026-12-04 11:19:25  Changing ownership of management socket: /var/run/iotedge/mgmt.sock
+2026-12-04 11:19:25  Completed necessary setup. Starting Edge Agent.
+2026-12-04 11:19:25.606 +00:00 Edge Agent Main()
+<6> 2026-12-04 11:19:25.687 +00:00 [INF] - Initializing Edge Agent.
+<6> 2026-12-04 11:19:25.763 +00:00 [INF] - Version - 1.6.8.188980943 (43b1a79c7d56706cd407689cf8cdc94ba03272ab)
+<6> 2026-12-04 11:19:25.763 +00:00 [INF] - 
+        █████╗ ███████╗██╗   ██╗██████╗ ███████╗
+       ██╔══██╗╚══███╔╝██║   ██║██╔══██╗██╔════╝
+       ███████║  ███╔╝ ██║   ██║██████╔╝█████╗
+       ██╔══██║ ███╔╝  ██║   ██║██╔══██╗██╔══╝
+       ██║  ██║███████╗╚██████╔╝██║  ██║███████╗
+       ╚═╝  ╚═╝╚══════╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝
+
+ ██╗ ██████╗ ████████╗    ███████╗██████╗  ██████╗ ███████╗
+ ██║██╔═══██╗╚══██╔══╝    ██╔════╝██╔══██╗██╔════╝ ██╔════╝
+ ██║██║   ██║   ██║       █████╗  ██║  ██║██║  ███╗█████╗
+ ██║██║   ██║   ██║       ██╔══╝  ██║  ██║██║   ██║██╔══╝
+ ██║╚██████╔╝   ██║       ███████╗██████╔╝╚██████╔╝███████╗
+ ╚═╝ ╚═════╝    ╚═╝       ╚══════╝╚═════╝  ╚═════╝ ╚══════╝
+
+<6> 2026-12-04 11:19:25.765 +00:00 [INF] - ModuleUpdateMode: NonBlocking
+<6> 2026-12-04 11:19:25.794 +00:00 [INF] - Experimental features configuration: {"Enabled":false,"DisableCloudSubscriptions":false}
+<6> 2026-12-04 11:19:25.867 +00:00 [INF] - Installing certificates [CN=aziot-edge CA iotlab-gw-arm64:03/04/2027 11:19:18] to Root
+<6> 2026-12-04 11:19:25.948 +00:00 [INF] - Starting metrics listener on Host: *, Port: 9600, Suffix: metrics
+<6> 2026-12-04 11:19:25.957 +00:00 [INF] - Updating performance metrics every 05m:00s
+<6> 2026-12-04 11:19:25.959 +00:00 [INF] - Started operation Get system resources
+<6> 2026-12-04 11:19:25.960 +00:00 [INF] - Collecting metadata metrics
+<6> 2026-12-04 11:19:26.008 +00:00 [INF] - Set metadata metrics: 1.6.8.188980943 (43b1a79c7d56706cd407689cf8cdc94ba03272ab), {"Enabled":false,"DisableCloudSubscriptions":false}, {"OperatingSystemType":"Linux","Architecture":"aarch64","Version":"1.6.4","Provisioning":{"Type":"ProvisioningType","DynamicReprovisioning":false,"AlwaysReprovisionOnStartup":false},"ServerVersion":"29.10.1-1","KernelVersion":"#21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:19:17 UTC 2026","OperatingSystem":"ubuntu","NumCpus":2,"TotalMemory":4076888064,"Virtualized":"yes"}, True
+<6> 2026-12-04 11:19:26.020 +00:00 [INF] - Started operation Checkpoint Availability
+<6> 2026-12-04 11:19:26.022 +00:00 [INF] - Started operation refresh twin config
+<6> 2026-12-04 11:19:26.033 +00:00 [INF] - Edge agent attempting to connect to IoT Hub via Amqp_Tcp_Only...
+<6> 2026-12-04 11:19:26.245 +00:00 [INF] - Created persistent store at /tmp/edgeAgent
+<6> 2026-12-04 11:19:26.274 +00:00 [INF] - Started operation Metrics Scrape
+<6> 2026-12-04 11:19:26.275 +00:00 [INF] - Started operation Metrics Upload
+Scraping frequency: 01:00:00
+Upload Frequency: 1.00:00:00
+<6> 2026-12-04 11:19:26.486 +00:00 [INF] - Registering request handler UploadModuleLogs
+<6> 2026-12-04 11:19:26.486 +00:00 [INF] - Registering request handler GetModuleLogs
+<6> 2026-12-04 11:19:26.486 +00:00 [INF] - Registering request handler UploadSupportBundle
+<6> 2026-12-04 11:19:26.487 +00:00 [INF] - Registering request handler RestartModule
+<6> 2026-12-04 11:19:26.534 +00:00 [INF] - Edge agent connected to IoT Hub via Amqp_Tcp_Only.
+<6> 2026-12-04 11:19:26.607 +00:00 [INF] - Initialized new module client with subscriptions enabled
+<6> 2026-12-04 11:19:26.626 +00:00 [INF] - Obtained Edge agent twin from IoTHub with desired properties version 1 and reported properties version 1.
+<6> 2026-12-04 11:19:26.629 +00:00 [INF] - Deployment config in edge agent's desired properties is empty.
+<3> 2026-12-04 11:19:26.630 +00:00 [ERR] - Error refreshing edge agent configuration from twin.
+Microsoft.Azure.Devices.Edge.Agent.Core.ConfigSources.ConfigEmptyException: This device has an empty configuration for the edge agent. Please set a deployment manifest.
+   at Microsoft.Azure.Devices.Edge.Agent.IoTHub.EdgeAgentConnection.UpdateDeploymentConfig(TwinCollection desiredProperties) in /mnt/vss/_work/1/s/edge-agent/src/Microsoft.Azure.Devices.Edge.Agent.IoTHub/EdgeAgentConnection.cs:line 431
+   at Microsoft.Azure.Devices.Edge.Agent.IoTHub.EdgeAgentConnection.<RefreshTwinAsync>b__40_0(Twin twin) in /mnt/vss/_work/1/s/edge-agent/src/Microsoft.Azure.Devices.Edge.Agent.IoTHub/EdgeAgentConnection.cs:line 342
+<6> 2026-12-04 11:19:26.819 +00:00 [INF] - Updated reported properties
+<6> 2026-12-04 11:24:04.284 +00:00 [INF] - Plan execution started for deployment 2
+<6> 2026-12-04 11:24:04.287 +00:00 [INF] - Executing command: "[Null]"
+<6> 2026-12-04 11:24:04.289 +00:00 [INF] - Executing command: "[Null]"
+<6> 2026-12-04 11:24:04.289 +00:00 [INF] - Executing command: "[Null]"
+<6> 2026-12-04 11:24:04.289 +00:00 [INF] - Executing command: "[Null]"
+<6> 2026-12-04 11:24:04.289 +00:00 [INF] - Executing command: "[Null]"
+<6> 2026-12-04 11:24:04.289 +00:00 [INF] - Executing command: "[Null]"
+<6> 2026-12-04 11:24:04.289 +00:00 [INF] - Executing command: "[Null]"
+<6> 2026-12-04 11:24:04.313 +00:00 [INF] - Executing command: "Command Group: (\n  [Command Group: (\n  [Prepare module csharpSensor]\n  [Create module csharpSensor]\n)]\n  [Start module csharpSensor]\n)"
+<6> 2026-12-04 11:24:04.314 +00:00 [INF] - Executing command: "Command Group: (\n  [Prepare module csharpSensor]\n  [Create module csharpSensor]\n)"
+<6> 2026-12-04 11:24:07.430 +00:00 [INF] - Executing command: "Start module csharpSensor"
+<6> 2026-12-04 11:24:07.607 +00:00 [INF] - Executing command: "Command Group: (\n  [Command Group: (\n  [Prepare module rustSensor]\n  [Create module rustSensor]\n)]\n  [Start module rustSensor]\n)"
+<6> 2026-12-04 11:24:07.607 +00:00 [INF] - Executing command: "Command Group: (\n  [Prepare module rustSensor]\n  [Create module rustSensor]\n)"
+<6> 2026-12-04 11:24:08.143 +00:00 [INF] - Executing command: "Start module rustSensor"
+<6> 2026-12-04 11:24:08.335 +00:00 [INF] - Executing command: "Command Group: (\n  [Command Group: (\n  [Prepare module interopProbe]\n  [Create module interopProbe]\n)]\n  [Start module interopProbe]\n)"
+<6> 2026-12-04 11:24:08.335 +00:00 [INF] - Executing command: "Command Group: (\n  [Prepare module interopProbe]\n  [Create module interopProbe]\n)"
+<6> 2026-12-04 11:24:08.729 +00:00 [INF] - Executing command: "Start module interopProbe"
+<6> 2026-12-04 11:24:08.923 +00:00 [INF] - Executing command: "Command Group: (\n  [Command Group: (\n  [Prepare module DirectMethodSender]\n  [Create module DirectMethodSender]\n)]\n  [Start module DirectMethodSender]\n)"
+<6> 2026-12-04 11:24:08.923 +00:00 [INF] - Executing command: "Command Group: (\n  [Prepare module DirectMethodSender]\n  [Create module DirectMethodSender]\n)"
+<6> 2026-12-04 11:24:09.387 +00:00 [INF] - Executing command: "Start module DirectMethodSender"
+<6> 2026-12-04 11:24:09.566 +00:00 [INF] - Executing command: "Command Group: (\n  [Command Group: (\n  [Prepare module TemperatureFilter]\n  [Create module TemperatureFilter]\n)]\n  [Start module TemperatureFilter]\n)"
+<6> 2026-12-04 11:24:09.566 +00:00 [INF] - Executing command: "Command Group: (\n  [Prepare module TemperatureFilter]\n  [Create module TemperatureFilter]\n)"
+<6> 2026-12-04 11:24:10.329 +00:00 [INF] - Executing command: "Start module TemperatureFilter"
+<6> 2026-12-04 11:24:10.478 +00:00 [INF] - Executing command: "Command Group: (\n  [Command Group: (\n  [Prepare module edgeHub]\n  [Create module edgeHub]\n)]\n  [Start module edgeHub]\n)"
+<6> 2026-12-04 11:24:10.478 +00:00 [INF] - Executing command: "Command Group: (\n  [Prepare module edgeHub]\n  [Create module edgeHub]\n)"
+<6> 2026-12-04 11:24:15.034 +00:00 [INF] - Executing command: "Start module edgeHub"
+<6> 2026-12-04 11:24:15.202 +00:00 [INF] - Executing command: "Command Group: (\n  [Command Group: (\n  [Prepare module DirectMethodReceiver]\n  [Create module DirectMethodReceiver]\n)]\n  [Start module DirectMethodReceiver]\n)"
+<6> 2026-12-04 11:24:15.202 +00:00 [INF] - Executing command: "Command Group: (\n  [Prepare module DirectMethodReceiver]\n  [Create module DirectMethodReceiver]\n)"
+<6> 2026-12-04 11:24:15.627 +00:00 [INF] - Executing command: "Start module DirectMethodReceiver"
+<6> 2026-12-04 11:24:15.974 +00:00 [INF] - Plan execution ended for deployment 2
+<6> 2026-12-04 11:24:16.157 +00:00 [INF] - Updated reported properties
+<6> 2026-12-04 11:24:21.226 +00:00 [INF] - Module 'TemperatureFilter' scheduled to restart after 10s (00s left).
+<6> 2026-12-04 11:24:21.230 +00:00 [INF] - Plan execution started for deployment 2
+<6> 2026-12-04 11:24:21.231 +00:00 [INF] - Executing command: "Command Group: (\n  [Stop module DirectMethodSender]\n  [Start module DirectMethodSender]\n  [Saving DirectMethodSender to store]\n)"
+<6> 2026-12-04 11:24:21.231 +00:00 [INF] - Executing command: "Stop module DirectMethodSender"
+<6> 2026-12-04 11:24:21.237 +00:00 [INF] - Executing command: "Start module DirectMethodSender"
+<6> 2026-12-04 11:24:21.411 +00:00 [INF] - Executing command: "Saving DirectMethodSender to store"
+<6> 2026-12-04 11:24:21.413 +00:00 [INF] - Executing command: "Command Group: (\n  [Stop module csharpSensor]\n  [Start module csharpSensor]\n  [Saving csharpSensor to store]\n)"
+<6> 2026-12-04 11:24:21.413 +00:00 [INF] - Executing command: "Stop module csharpSensor"
+<6> 2026-12-04 11:24:21.415 +00:00 [INF] - Executing command: "Start module csharpSensor"
+<6> 2026-12-04 11:24:21.724 +00:00 [INF] - Executing command: "Saving csharpSensor to store"
+<6> 2026-12-04 11:24:21.725 +00:00 [INF] - Plan execution ended for deployment 2
+<6> 2026-12-04 11:24:21.822 +00:00 [INF] - Updated reported properties
+<6> 2026-12-04 11:24:26.871 +00:00 [INF] - Module 'DirectMethodReceiver' scheduled to restart after 10s (05s left).
+<6> 2026-12-04 11:24:26.871 +00:00 [INF] - Plan execution started for deployment 2
+<6> 2026-12-04 11:24:26.871 +00:00 [INF] - Executing command: "Command Group: (\n  [Stop module TemperatureFilter]\n  [Start module TemperatureFilter]\n  [Saving TemperatureFilter to store]\n)"
+<6> 2026-12-04 11:24:26.871 +00:00 [INF] - Executing command: "Stop module TemperatureFilter"
+<6> 2026-12-04 11:24:26.872 +00:00 [INF] - Executing command: "Start module TemperatureFilter"
+<6> 2026-12-04 11:24:27.027 +00:00 [INF] - Executing command: "Saving TemperatureFilter to store"
+<6> 2026-12-04 11:24:27.027 +00:00 [INF] - Plan execution ended for deployment 2
+<6> 2026-12-04 11:24:27.180 +00:00 [INF] - Updated reported properties
+<6> 2026-12-04 11:24:32.252 +00:00 [INF] - Plan execution started for deployment 2
+<6> 2026-12-04 11:24:32.252 +00:00 [INF] - Executing command: "Command Group: (\n  [Stop module DirectMethodReceiver]\n  [Start module DirectMethodReceiver]\n  [Saving DirectMethodReceiver to store]\n)"
+<6> 2026-12-04 11:24:32.252 +00:00 [INF] - Executing command: "Stop module DirectMethodReceiver"
+<6> 2026-12-04 11:24:32.258 +00:00 [INF] - Executing command: "Start module DirectMethodReceiver"
+<6> 2026-12-04 11:24:32.454 +00:00 [INF] - Executing command: "Saving DirectMethodReceiver to store"
+<6> 2026-12-04 11:24:32.454 +00:00 [INF] - Plan execution ended for deployment 2
+<6> 2026-12-04 11:24:32.617 +00:00 [INF] - Updated reported properties
+<6> 2026-12-04 11:24:37.820 +00:00 [INF] - Updated reported properties
+<6> 2026-12-04 11:30:15.966 +00:00 [INF] - Updated reported properties
+<6> 2026-12-04 11:31:22.834 +00:00 [INF] - Updated reported properties
+<6> 2026-12-04 11:34:25.241 +00:00 [INF] - HealthRestartPlanner is clearing restart stats for module 'DirectMethodSender' as it has been running healthy for 00:10:00.
+<6> 2026-12-04 11:34:25.242 +00:00 [INF] - HealthRestartPlanner is clearing restart stats for module 'csharpSensor' as it has been running healthy for 00:10:00.
+<6> 2026-12-04 11:34:25.242 +00:00 [INF] - Plan execution started for deployment 4
+<6> 2026-12-04 11:34:25.242 +00:00 [INF] - Executing command: "Saving DirectMethodSender to store"
+<6> 2026-12-04 11:34:25.246 +00:00 [INF] - Executing command: "Saving csharpSensor to store"
+<6> 2026-12-04 11:34:25.247 +00:00 [INF] - Plan execution ended for deployment 4
+<6> 2026-12-04 11:34:30.347 +00:00 [INF] - HealthRestartPlanner is clearing restart stats for module 'TemperatureFilter' as it has been running healthy for 00:10:00.
+<6> 2026-12-04 11:34:30.347 +00:00 [INF] - Plan execution started for deployment 4
+<6> 2026-12-04 11:34:30.347 +00:00 [INF] - Executing command: "Saving TemperatureFilter to store"
+<6> 2026-12-04 11:34:30.348 +00:00 [INF] - Plan execution ended for deployment 4
+<6> 2026-12-04 11:34:30.484 +00:00 [INF] - Updated reported properties
+<6> 2026-12-04 11:34:35.560 +00:00 [INF] - HealthRestartPlanner is clearing restart stats for module 'DirectMethodReceiver' as it has been running healthy for 00:10:00.
+<6> 2026-12-04 11:34:35.560 +00:00 [INF] - Plan execution started for deployment 4
+<6> 2026-12-04 11:34:35.560 +00:00 [INF] - Executing command: "Saving DirectMethodReceiver to store"
+<6> 2026-12-04 11:34:35.560 +00:00 [INF] - Plan execution ended for deployment 4
+<6> 2026-12-04 11:34:35.706 +00:00 [INF] - Updated reported properties
+<6> 2026-12-04 11:34:40.893 +00:00 [INF] - Updated reported properties
+<6> 2026-12-04 12:19:26.021 +00:00 [INF] - Starting periodic operation refresh twin config...
+<6> 2026-12-04 12:19:26.029 +00:00 [INF] - Obtained Edge agent twin from IoTHub with desired properties version 4 and reported properties version 12.
+<6> 2026-12-04 12:19:26.030 +00:00 [INF] - Successfully completed periodic operation refresh twin config
+<6> 2026-12-04 12:19:26.274 +00:00 [INF] - Starting periodic operation Metrics Scrape...
+<6> 2026-12-04 12:19:26.276 +00:00 [INF] - Scraping Metrics
+<6> 2026-12-04 12:19:26.279 +00:00 [INF] - Scraping endpoint http://edgeHub:9600/metrics
+<6> 2026-12-04 12:19:26.287 +00:00 [INF] - Scraping endpoint http://edgeAgent:9600/metrics
+<6> 2026-12-04 12:19:26.367 +00:00 [INF] - Storing Metrics
+<6> 2026-12-04 12:19:26.423 +00:00 [INF] - Scraped and Stored Metrics
+<6> 2026-12-04 12:19:26.423 +00:00 [INF] - Successfully completed periodic operation Metrics Scrape
+<6> 2026-12-04 13:19:26.031 +00:00 [INF] - Starting periodic operation refresh twin config...
+<6> 2026-12-04 13:19:26.037 +00:00 [INF] - Obtained Edge agent twin from IoTHub with desired properties version 4 and reported properties version 12.
+<6> 2026-12-04 13:19:26.039 +00:00 [INF] - Successfully completed periodic operation refresh twin config
+<6> 2026-12-04 13:19:26.246 +00:00 [INF] - Starting compaction of stores
+<6> 2026-12-04 13:19:26.246 +00:00 [INF] - Starting compaction of store moduleState
+<6> 2026-12-04 13:19:26.248 +00:00 [INF] - Starting compaction of store Metrics
+<6> 2026-12-04 13:19:26.248 +00:00 [INF] - Starting compaction of store deploymentConfig
+<6> 2026-12-04 13:19:26.248 +00:00 [INF] - Starting compaction of store default
+<6> 2026-12-04 13:19:26.423 +00:00 [INF] - Starting periodic operation Metrics Scrape...
+<6> 2026-12-04 13:19:26.423 +00:00 [INF] - Scraping Metrics
+<6> 2026-12-04 13:19:26.423 +00:00 [INF] - Scraping endpoint http://edgeHub:9600/metrics
+<6> 2026-12-04 13:19:26.424 +00:00 [INF] - Scraping endpoint http://edgeAgent:9600/metrics
+<6> 2026-12-04 13:19:26.441 +00:00 [INF] - Storing Metrics
+<6> 2026-12-04 13:19:26.451 +00:00 [INF] - Scraped and Stored Metrics
+<6> 2026-12-04 13:19:26.452 +00:00 [INF] - Successfully completed periodic operation Metrics Scrape

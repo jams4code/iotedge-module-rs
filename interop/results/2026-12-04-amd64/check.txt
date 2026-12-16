@@ -1,0 +1,6 @@
+I1  pass  running: ['rustSensor', 'interopProbe'], connected in edgeHub log: ['rustSensor', 'interopProbe']
+I2  pass  rustSensor sent 1502, filter parsed 1501, parse errors 0
+I3  pass  csharpSensor sent 1494, probe received 1495, missing metadata 0
+I4  pass  probe sent 748, came back 748, altered 0; rustSensor readings above 25 °C 0, came back 0, altered 0
+I5  pass  calls 743 after start-up, statuses [200], exceptions 0, resets logged by rustSensor 744; before the target answered: none
+I6  pass  calls 748 after start-up, statuses [200], logged by DirectMethodReceiver 747; before the target answered: none; missing module: ['method invocation failed with HTTP status 404: Client iotlab-gw-amd64/interop-probe-missing-module not found']
