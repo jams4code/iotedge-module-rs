@@ -17,6 +17,8 @@
 #   SSH_CONFIG  optional ssh config file
 #   AZ_ARGS     optional extra az arguments, such as --subscription <id>
 #   SCALE       optional factor for every phase length, to rehearse the driver (default 1)
+#   PHASES      all (default), or recovery: warm-up, then the edgeHub outage only, with a
+#               60 s tail, to measure recovery several times in a short session
 #
 # Run it from a machine with the az CLI (azure-iot extension) and SSH access to
 # the gateways, and keep that machine awake (caffeinate on macOS): the phases
@@ -33,6 +35,8 @@ set -euo pipefail
 : "${HUB:?}" "${GATEWAYS:?}" "${RUST_REV:?}"
 HEAP_LIMIT=${HEAP_LIMIT:-0x2000000}
 SCALE=${SCALE:-1}
+PHASES=${PHASES:-all}
+case "$PHASES" in all | recovery) ;; *) echo "PHASES is all or recovery" >&2; exit 2 ;; esac
 AZ_ARGS=${AZ_ARGS:-}
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: bench/drive.sh <results-dir> <configuration>:<run> [...]}
@@ -53,6 +57,9 @@ PEAK=$(seconds 600)
 SETTLE=$(seconds 60)
 OUTAGE=$(seconds 60)
 AFTER=$(seconds 300)
+if [ "$PHASES" = recovery ]; then
+  IDLE=0 STEADY=0 FAST=0 PEAK=0 AFTER=$(seconds 60)
+fi
 RUN_LENGTH=$((WARMUP + IDLE + STEADY + FAST + PEAK + SETTLE + OUTAGE + AFTER + 300))
 
 config="" run=""
@@ -253,15 +260,19 @@ session() {
     settle $(modules "$config")
     first_message
     sleep "$WARMUP"
-    phase idle '{"SendData": false}'
-    hold "$IDLE"
-    phase steady '{"SendData": true, "SendInterval": 5}'
-    hold "$STEADY"
-    phase fast '{"SendInterval": 1}'
-    hold "$FAST"
-    phase peak '{"SendInterval": 0}'
-    hold "$PEAK"
-    phase recovery '{"SendInterval": 1}'
+    if [ "$PHASES" = all ]; then
+      phase idle '{"SendData": false}'
+      hold "$IDLE"
+      phase steady '{"SendData": true, "SendInterval": 5}'
+      hold "$STEADY"
+      phase fast '{"SendInterval": 1}'
+      hold "$FAST"
+      phase peak '{"SendInterval": 0}'
+      hold "$PEAK"
+    fi
+    # SendData is already true after a full run's phases; a recovery-only run
+    # turns it on here.
+    phase recovery '{"SendData": true, "SendInterval": 1}'
     sleep "$SETTLE"
     outage
     sleep "$AFTER"
