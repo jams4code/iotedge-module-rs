@@ -20,6 +20,8 @@ import sys
 from pathlib import Path
 
 RECONNECT_CEILING_S = 10  # ClientOptions::default().reconnect.max_delay
+# How long before the script's `stopped` mark a disconnect still counts.
+NOTICE_MARGIN_S = 5
 
 
 def when(text):
@@ -119,8 +121,10 @@ class Report:
 def o2(run, ev, report):
     stopped, listening = when(ev["outage-stopped"]), when(ev["outage-listening"])
     log = module_log(run)
-    lost = next((t for t, line in log if t >= stopped and "connection to edgeHub lost" in line), None)
-    retries = [line for t, line in log if t >= stopped and "cannot connect to edgeHub" in line]
+    # The module can notice before the script sees `docker stop` return.
+    noticed_from = stopped - dt.timedelta(seconds=NOTICE_MARGIN_S)
+    lost = next((t for t, line in log if t >= noticed_from and "connection to edgeHub lost" in line), None)
+    retries = [line for t, line in log if t >= noticed_from and "cannot connect to edgeHub" in line]
     connected = next(((t, line) for t, line in log if t >= stopped and "connected to edgeHub epoch=" in line), None)
     match = re.search(r"replayed=(\d+)", connected[1]) if connected else None
     replayed = match.group(1) if match else "?"
@@ -156,9 +160,11 @@ def o2(run, ev, report):
                   reconnected_at is not None
                   and (reconnected_at - listening).total_seconds() <= RECONNECT_CEILING_S + 5,
                   f"{(reconnected_at - listening).total_seconds():.1f} s" if reconnected_at else "never")
-    report.expect("nothing dropped, nothing missing at the probe",
-                  delivery.get("dropped") == 0 and not missing,
-                  f"dropped {delivery.get('dropped')}, missing {missing[:10]}")
+    # Beyond the queue limits the module drops new readings and counts them
+    # (docs/interop.md, O2). What must not happen is a loss nobody counted.
+    report.expect("nothing lost silently: every missing reading was counted as dropped",
+                  delivery.get("dropped") == len(missing) and duplicates == 0,
+                  f"dropped {delivery.get('dropped')}, missing {len(missing)}, duplicated {duplicates}")
     report.expect("desired change applied after reconnect",
                   reported.get("value") == 200 and reported.get("ac") == 200 and bool(applied),
                   f"reported {reported}, module log lines {len(applied)}")
