@@ -98,9 +98,23 @@ az_ iot hub invoke-module-method -n "$HUB" -d "$DEVICE" -m DirectMethodReceiver 
 
 sleep $((TWIN_AT - 60))
 echo "setting TemperatureThreshold to $THRESHOLD_AFTER on the Rust filter"
-twin_ms=$(now_ms)
+twin_requested_ms=$(now_ms)
 az_ iot hub module-twin update -n "$HUB" -d "$DEVICE" -m TemperatureFilter \
-  --desired "{\"TemperatureThreshold\": $THRESHOLD_AFTER}" -o none
+  --desired "{\"TemperatureThreshold\": $THRESHOLD_AFTER}" -o json >"$out/twin-update.json"
+# The checker judges alerts by the time IoT Hub enqueued them, so the change
+# is dated by the hub too: when it accepted the new value. This machine's
+# clock and the CLI's start-up time would add several seconds of noise.
+twin_ms=$(python3 - "$out/twin-update.json" <<'EOF'
+import json, re, sys
+from datetime import datetime, timezone
+twin = json.load(open(sys.argv[1]))
+stamp = twin["properties"]["desired"]["$metadata"]["TemperatureThreshold"]["$lastUpdated"]
+# IoT Hub writes up to seven fractional digits; keep milliseconds.
+date, seconds, fraction = re.match(r"(.+T\d\d:\d\d):(\d\d)(?:\.(\d+))?Z$", stamp).groups()
+at = datetime.strptime(f"{date}:{seconds}", "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+print(int(at.timestamp() * 1000) + int((fraction or "0")[:3].ljust(3, "0")))
+EOF
+) || twin_ms=$(now_ms)
 
 wait "$monitor" || true
 monitor=""
@@ -109,7 +123,7 @@ az_ iot hub module-twin show -n "$HUB" -d "$DEVICE" -m '$edgeAgent' \
   --query properties.reported.modules -o json >"$out/agent-end.json" 2>/dev/null || true
 
 cat >"$out/meta.json" <<EOF
-{"deployed_ms": $deployed_ms, "start_ms": $start_ms, "twin_ms": $twin_ms, "end_ms": $end_ms,
+{"deployed_ms": $deployed_ms, "start_ms": $start_ms, "twin_ms": $twin_ms, "twin_requested_ms": $twin_requested_ms, "end_ms": $end_ms,
  "threshold_before": 25, "threshold_after": $THRESHOLD_AFTER, "reset_every_s": 30,
  "device": "$DEVICE"}
 EOF

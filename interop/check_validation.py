@@ -8,9 +8,10 @@ invoke-unknown.json and agent-end.json from the results directory. Exits 1
 when a check fails.
 
 Times: an alert is judged against the threshold in force when IoT Hub
-enqueued it. Alerts within GRACE_S of the twin change are not judged, so
-clock skew between this machine and the hub, and edgeHub's delivery of the
-patch, cannot fail a correct run.
+enqueued it, and the twin change is dated by IoT Hub too (meta.json
+twin_ms, from the twin's $metadata). Alerts within GRACE_S of the change are
+not judged: the patch still has to travel from IoT Hub through edgeHub to
+the filter.
 """
 
 import json
