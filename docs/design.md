@@ -89,6 +89,7 @@ Method calls to another module do not use MQTT. edgeHub serves them over HTTPS: 
 - Inputs arrive as `InputMessage` values on one `InputStream`. The client acknowledges an input when the value is dropped or `complete()` is called, not when it is received.
 - edgeHub sends a module's inputs one at a time. Its `DeviceMessageHandler` holds a lock per module, sends one message and waits for the acknowledgement, up to `MessageAckTimeoutSecs` (30 seconds by default). On timeout, the route counts the delivery as failed and sends the message again. A handler that holds a message longer than that will see it twice, and every other input to the module waits meanwhile.
 - MQTT requires acknowledgements in arrival order. When inputs are completed out of order, the client holds back later acknowledgements until the earlier ones are done.
+- Every subscription asks for QoS 1, so twin responses, desired patches and method requests arrive at QoS 1 too. The client acknowledges them on receipt, in order with the inputs. edgeHub's MQTT gateway pairs each PUBACK with the oldest message still waiting for one: a single missing acknowledgement would make every later input's PUBACK settle the wrong message.
 - Inputs that arrive while no `InputStream` exists are acknowledged at once, so edgeHub does not retry them forever. Call `inputs()` before the first message can arrive.
 
 ### What is lost
@@ -172,7 +173,7 @@ The tests in `src/e2e.rs` use only the public API against two test doubles in `s
 | Send to an output | `send_output`, `queue_output`, `try_queue_output`, `Message` | `send_output_carries_properties_and_resolves_on_acknowledgement`, `a_send_completes_only_when_edgehub_acknowledges`, `invalid_messages_are_rejected_before_queueing` |
 | Re-send and order | (internal) | `unacknowledged_messages_are_resent_after_reconnecting`, `messages_queued_during_an_outage_are_delivered_in_order` |
 | Send limits | `QueueLimits`, `send_timeout`, `TryQueueError` | `a_full_queue_rejects_or_waits`, `a_send_timeout_fails_the_send_and_frees_the_queue`, `a_timed_out_send_keeps_its_packet_id_until_edgehub_answers`, `capacity::*` |
-| Inputs | `inputs`, `InputMessage` | `inputs_carry_properties_and_are_acknowledged_when_dropped`, `input_acknowledgements_leave_in_arrival_order`, `a_full_input_queue_pauses_reading_until_the_application_catches_up` |
+| Inputs | `inputs`, `InputMessage` | `inputs_carry_properties_and_are_acknowledged_when_dropped`, `input_acknowledgements_leave_in_arrival_order`, `inputs_are_acknowledged_alongside_twin_desired_and_method_publishes`, `a_full_input_queue_pauses_reading_until_the_application_catches_up` |
 | Twin | `twin`, `update_reported`, `desired_properties` | `reads_the_twin_and_patches_reported_properties`, `desired_updates_start_with_the_full_document_then_follow_patches`, `desired_changes_made_while_disconnected_are_reconciled`, `a_missed_patch_is_repaired_with_a_full_read` |
 | Direct methods | `direct_methods`, `MethodCall` | `answers_direct_methods`, `a_dropped_method_call_is_answered_with_500`, `method_calls_after_the_stream_is_dropped_are_answered_with_501` |
 | Invoke another module | `invoke_module_method`, `MethodInvocation` | `invokes_a_method_on_another_module_through_edgehub`, `invocation_errors_carry_the_edgehub_status` |
