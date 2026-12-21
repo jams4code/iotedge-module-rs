@@ -51,9 +51,9 @@ Four of Microsoft's IoT Edge modules have a Rust port here. Each takes the origi
 | Original | Port | Image |
 |---|---|---|
 | `SimulatedTemperatureSensor`, the quickstart module | [simulated-temperature-sensor](samples/simulated-temperature-sensor) | `ghcr.io/jams4code/simulated-temperature-sensor` |
-| `TemperatureFilter`, the tutorial filter | [temperature-filter](samples/temperature-filter) | `ghcr.io/jams4code/temperature-filter` (from 0.2.0) |
-| `DirectMethodSender` | [direct-method-sender](samples/direct-method-sender) | `ghcr.io/jams4code/direct-method-sender` (from 0.2.0) |
-| `DirectMethodReceiver` | [direct-method-receiver](samples/direct-method-receiver) | `ghcr.io/jams4code/direct-method-receiver` (from 0.2.0) |
+| `TemperatureFilter`, the tutorial filter | [temperature-filter](samples/temperature-filter) | `ghcr.io/jams4code/temperature-filter` (from 0.1.1) |
+| `DirectMethodSender` | [direct-method-sender](samples/direct-method-sender) | `ghcr.io/jams4code/direct-method-sender` (from 0.1.1) |
+| `DirectMethodReceiver` | [direct-method-receiver](samples/direct-method-receiver) | `ghcr.io/jams4code/direct-method-receiver` (from 0.1.1) |
 
 Mixed with Microsoft's own images, they show on your gateway that a Rust module and a C# module understand each other: [interop/validate.sh](docs/interop.md#check-it-on-your-own-device) does it in about ten minutes, with public images only.
 

@@ -34,7 +34,7 @@ From the repository root:
 ```sh
 docker buildx build -f samples/interop-probe/Dockerfile \
   --platform linux/amd64,linux/arm64 \
-  -t <registry>/interop-probe:0.1.0 --push .
+  -t <registry>/interop-probe:0.1.1 --push .
 ```
 
 Tagged releases publish it as `ghcr.io/jams4code/interop-probe`.

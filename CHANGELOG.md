@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-21
+
 ### Added
 
 - `temperature-filter`, `direct-method-sender` and `direct-method-receiver`: ports of Microsoft's `TemperatureFilter`, `DirectMethodSender` and `DirectMethodReceiver` 1.6.8, with images for amd64 and arm64.
@@ -34,5 +36,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `interop/outage-tests.sh` and `interop/check_outage.py`: outage tests O1 (cloud lost) and O2 (edgeHub stopped), with their deployment and a checker.
 - The crate package carries both licence texts.
 
-[Unreleased]: https://github.com/jams4code/iotedge-module-rs/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/jams4code/iotedge-module-rs/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/jams4code/iotedge-module-rs/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jams4code/iotedge-module-rs/releases/tag/v0.1.0

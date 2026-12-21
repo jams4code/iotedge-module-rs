@@ -109,7 +109,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "direct-method-receiver"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iotedge-module",
  "serde_json",
@@ -120,7 +120,7 @@ dependencies = [
 
 [[package]]
 name = "direct-method-sender"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iotedge-module",
  "serde_json",
@@ -253,7 +253,7 @@ dependencies = [
 
 [[package]]
 name = "interop-probe"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iotedge-module",
  "serde_json",
@@ -264,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "iotedge-module"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "bytes",
@@ -311,7 +311,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "machine-telemetry"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fastrand",
  "iotedge-module",
@@ -592,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "simulated-temperature-sensor"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fastrand",
  "iotedge-module",
@@ -660,7 +660,7 @@ dependencies = [
 
 [[package]]
 name = "temperature-filter"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iotedge-module",
  "serde",

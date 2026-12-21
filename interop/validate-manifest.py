@@ -12,7 +12,7 @@ runtime's own modules, to clean up after a run.
 
 Environment:
   IMAGE_PREFIX  registry and namespace of the Rust images (ghcr.io/jams4code)
-  TAG           their tag (0.2.0)
+  TAG           their tag (0.1.1)
   PULL_POLICY   on-create (default) or never, for images built on the device
   EDGE_RUNTIME  tag of edgeAgent and edgeHub (1.6)
 
@@ -44,7 +44,7 @@ def module(image, env=None, pull_policy="on-create"):
 
 def manifest(with_modules):
     prefix = os.environ.get("IMAGE_PREFIX", "ghcr.io/jams4code").rstrip("/")
-    tag = os.environ.get("TAG", "0.2.0")
+    tag = os.environ.get("TAG", "0.1.1")
     pull = os.environ.get("PULL_POLICY", "on-create")
     runtime = os.environ.get("EDGE_RUNTIME", "1.6")
     modules, routes = {}, {}

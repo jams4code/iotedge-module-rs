@@ -57,7 +57,7 @@ From the repository root:
 ```sh
 docker buildx build -f samples/simulated-temperature-sensor/Dockerfile \
   --platform linux/amd64,linux/arm64 \
-  -t <registry>/simulated-temperature-sensor:0.1.0 --push .
+  -t <registry>/simulated-temperature-sensor:0.1.1 --push .
 ```
 
 Tagged releases publish it as `ghcr.io/jams4code/simulated-temperature-sensor`.
@@ -71,7 +71,7 @@ It takes the same module definition as the original; only the image changes:
   "type": "docker",
   "status": "running",
   "restartPolicy": "always",
-  "settings": { "image": "ghcr.io/jams4code/simulated-temperature-sensor:0.1.0" },
+  "settings": { "image": "ghcr.io/jams4code/simulated-temperature-sensor:0.1.1" },
   "env": {
     "MessageCount": { "value": "-1" },
     "ClientTransportType": { "value": "Mqtt_Tcp_Only" }
