@@ -382,6 +382,39 @@ async fn input_acknowledgements_leave_in_arrival_order() {
 }
 
 #[tokio::test]
+async fn inputs_are_acknowledged_alongside_twin_desired_and_method_publishes() {
+    // edgeHub delivers twin responses, desired patches and method requests at
+    // QoS 1 too. One left unacknowledged makes every later input PUBACK pair
+    // with the wrong publish: edgeHub then times each input out and sends it
+    // again. The hub's drop checks the order of every PUBACK.
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    let mut desired = client.desired_properties().unwrap();
+    let mut methods = client.direct_methods().unwrap();
+    let mut inputs = client.inputs().unwrap();
+    let full = timeout(WAIT, desired.recv()).await.unwrap().unwrap();
+    assert_eq!(full.kind, UpdateKind::Full);
+
+    let first = hub.send_input("input1", &[], b"1");
+    drop(timeout(WAIT, inputs.recv()).await.unwrap().unwrap());
+    assert_eq!(hub.wait_input_acks(1).await, [first]);
+
+    let handler = async {
+        let call = timeout(WAIT, methods.recv()).await.unwrap().unwrap();
+        call.respond(200, &json!(null)).unwrap();
+    };
+    let ((status, _), ()) = tokio::join!(hub.call_method("ping", &json!(null)), handler);
+    assert_eq!(status, 200);
+    hub.update_desired(&json!({ "threshold": 30 }));
+    let patch = timeout(WAIT, desired.recv()).await.unwrap().unwrap();
+    assert_eq!(patch.kind, UpdateKind::Patch);
+
+    let second = hub.send_input("input1", &[], b"2");
+    drop(timeout(WAIT, inputs.recv()).await.unwrap().unwrap());
+    assert_eq!(hub.wait_input_acks(2).await, [first, second]);
+}
+
+#[tokio::test]
 async fn a_full_input_queue_pauses_reading_until_the_application_catches_up() {
     let hub = FakeEdgeHub::start().await;
     let mut options = hub.options();
