@@ -45,7 +45,7 @@ docker buildx build -f samples/temperature-filter/Dockerfile \
   -t <registry>/temperature-filter:0.1.2 --push .
 ```
 
-Tagged releases from 0.1.2 publish it as `ghcr.io/jams4code/temperature-filter`.
+Tagged releases from 0.1.1 publish it as `ghcr.io/jams4code/temperature-filter`.
 
 ## Deploy
 

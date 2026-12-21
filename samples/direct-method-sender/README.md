@@ -62,7 +62,7 @@ docker buildx build -f samples/direct-method-sender/Dockerfile \
   -t <registry>/direct-method-sender:0.1.2 --push .
 ```
 
-Tagged releases from 0.1.2 publish it as `ghcr.io/jams4code/direct-method-sender`.
+Tagged releases from 0.1.1 publish it as `ghcr.io/jams4code/direct-method-sender`.
 
 ## Deploy
 
