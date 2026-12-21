@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `shutdown` and token renewal no longer hang when edgeHub is connected but has stopped reading. The closing write had no time limit, so once the socket was full `shutdown` ran past its deadline, and a renewal left the client reporting `Connected` with every later send, its timeout included, waiting for ever. A clean close now waits one second at most.
+
+### Changed
+
+- `docs/benchmark.md` has the measured results, and `docs/interop.md` the results of outage tests O1 and O2.
+- Dependencies: base64 0.23, rustls 0.23.49, tokio 1.54.2.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added
