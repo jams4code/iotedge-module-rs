@@ -143,7 +143,7 @@ An application that applies each update in order, and treats `Full` as a replace
 | Connection lost | Re-send unacknowledged messages, resubscribe, reconcile the twin |
 | Token near expiry | Drain briefly, reconnect with a new token |
 | edgeHub restart | Same as connection lost; every module on the gateway reconnects at once, which is what the jitter is for |
-| `shutdown(deadline)` | Stop new sends, flush until the deadline, DISCONNECT, return what was not delivered |
+| `shutdown(deadline)` | Stop new sends, flush until the deadline, DISCONNECT (one second at most, in case edgeHub no longer reads), return what was not delivered |
 
 Reconnect delays grow from 500 ms to a 10 second ceiling, the ceiling of the default retry policy of Microsoft's C# device SDK. The first version used 30 seconds and recovered in 16 to 19 seconds after an edgeHub restart, against 6 to 8 for the C# module: the module was asleep when edgeHub came back (see the [benchmark](benchmark.md)). One connection attempt, TLS and MQTT included, is abandoned after 10 seconds. Attempt `n` waits a random time in `[c/2, c]` where `c = min(max, initial × 2^n)`. Keeping half the ceiling as a floor avoids a burst of near-zero retries when many modules reconnect together; the random half spreads them.
 
@@ -177,8 +177,8 @@ The tests in `src/e2e.rs` use only the public API against two test doubles in `s
 | Twin | `twin`, `update_reported`, `desired_properties` | `reads_the_twin_and_patches_reported_properties`, `desired_updates_start_with_the_full_document_then_follow_patches`, `desired_changes_made_while_disconnected_are_reconciled`, `a_missed_patch_is_repaired_with_a_full_read` |
 | Direct methods | `direct_methods`, `MethodCall` | `answers_direct_methods`, `a_dropped_method_call_is_answered_with_500`, `method_calls_after_the_stream_is_dropped_are_answered_with_501` |
 | Invoke another module | `invoke_module_method`, `MethodInvocation` | `invokes_a_method_on_another_module_through_edgehub`, `invocation_errors_carry_the_edgehub_status` |
-| Recovery | (internal) | `an_edgehub_restart_restores_subscriptions`, `tokens_are_renewed_before_they_expire`, `backoff::*` |
-| Shutdown | `shutdown`, `ShutdownReport` | `shutdown_flushes_what_is_queued`, `shutdown_hands_back_what_edgehub_did_not_confirm` |
+| Recovery | (internal) | `an_edgehub_restart_restores_subscriptions`, `tokens_are_renewed_before_they_expire`, `token_renewal_leaves_an_edgehub_that_stopped_reading`, `backoff::*` |
+| Shutdown | `shutdown`, `ShutdownReport` | `shutdown_flushes_what_is_queued`, `shutdown_hands_back_what_edgehub_did_not_confirm`, `shutdown_ends_when_edgehub_stops_reading` |
 | Wire format | (internal) | `mqtt::codec::*`, `mqtt::topic::*` |
 
 The fakes are only as faithful as this document. Behaviour against a real runtime is covered separately in [interop.md](interop.md).

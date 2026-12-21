@@ -2,7 +2,7 @@
 
 The unit and end-to-end tests run against fakes written from the runtime's source. This document covers the tests against the real thing: a stock IoT Edge runtime, a real IoT hub, and Microsoft's own C# modules.
 
-> **Status:** I1 to I10 passed on amd64 and arm64 on 4 December 2026 ([amd64](../interop/results/2026-12-04-amd64/README.md), [arm64](../interop/results/2026-12-04-arm64/README.md)). The outage tests are pending. A result stays "pending" until it has been run, and is then filled in with the date and a link to the run.
+> **Status:** I1 to I10 passed on amd64 and arm64 on 4 December 2026 ([amd64](../interop/results/2026-12-04-amd64/README.md), [arm64](../interop/results/2026-12-04-arm64/README.md)). The outage tests passed on both on 17 December 2026 ([amd64](../interop/results/2026-12-17-outage/amd64.md), [arm64](../interop/results/2026-12-17-outage/arm64.md)). A result stays "pending" until it has been run, and is then filled in with the date and a link to the run.
 
 ## Check it on your own device
 
@@ -96,10 +96,9 @@ Expected:
 
 | Measure | amd64 | arm64 |
 |---|---|---|
-| Messages sent during the outage | pending | pending |
-| Missing sequence numbers at the cloud | pending | pending |
-| Duplicates at the cloud | pending | pending |
-| Time to drain the store after restore | pending | pending |
+| Messages sent during the outage | 601 | 602 |
+| Missing sequence numbers at the cloud | 0 of 806 | 0 of 776 |
+| Duplicates at the cloud | 0 | 0 |
 
 ### O2: edgeHub unavailable to the module
 
@@ -114,11 +113,10 @@ Expected:
 
 | Measure | amd64 | arm64 |
 |---|---|---|
-| Time from edgeHub listening to the first acknowledged send | pending | pending |
-| Messages queued at the peak, and bytes | pending | pending |
-| Messages dropped by the module (queue full) | pending | pending |
-| Missing or duplicated sequence numbers at the probe | pending | pending |
-| Desired change during the outage applied after reconnect | pending | pending |
+| Readings taken while disconnected, and bytes | 999, 116,598 bytes | 1,000, 116,653 bytes |
+| Messages dropped by the module (queue full), all counted | 264 | 248 |
+| Missing or duplicated sequence numbers at the probe | 264 (the dropped ones), 0 | 248 (the dropped ones), 0 |
+| Desired change during the outage applied after reconnect | yes | yes |
 
 How the two sensors come back from the same outage is measured in the [benchmark](benchmark.md) (Recovery phase).
 
