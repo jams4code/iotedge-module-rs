@@ -4,9 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `temperature-filter`, `direct-method-sender` and `direct-method-receiver`: ports of Microsoft's `TemperatureFilter`, `DirectMethodSender` and `DirectMethodReceiver` 1.6.8, with images for amd64 and arm64.
+- The README lists the four ports of Microsoft's modules and their images.
+- `interop/validate.sh`: a ten-minute check on any IoT Edge device, with public images only. Microsoft's `SimulatedTemperatureSensor` against the Rust ports, messages and methods in both directions, the module twin, and a pass or fail per check.
+- `bench/drive.sh`: `PHASES=recovery` runs only the edgeHub outage, to measure recovery on its own.
+
 ### Fixed
 
 - Twin responses, desired property patches and direct method requests are acknowledged. edgeHub sends them at QoS 1 and pairs each PUBACK with the oldest message still waiting for one, so a missing acknowledgement made every later input's PUBACK settle the previous input. edgeHub then timed each input out after 30 seconds and sent it again. Modules that read inputs and also used the twin, desired properties or direct methods were affected, including the `simulated-temperature-sensor` sample's `control` input.
+- `interop/check_outage.py`: O2 passes when every reading lost while edgeHub was stopped was counted as dropped, as the queue limits document, and it finds the module's disconnect when the module notices it just before the script's stop mark.
 
 ## [0.1.0] - 2026-12-16
 

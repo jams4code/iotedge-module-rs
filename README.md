@@ -44,6 +44,19 @@ async fn main() -> iotedge_module::Result<()> {
 
 A complete module, with telemetry, a validated desired property, a direct method, a Dockerfile for amd64 and arm64 and a deployment manifest, is in [samples/machine-telemetry](samples/machine-telemetry).
 
+## Ports of Microsoft's modules
+
+Four of Microsoft's IoT Edge modules have a Rust port here. Each takes the original's module definition, settings and twin properties, so only the image changes in a deployment, and its README lists every deliberate difference.
+
+| Original | Port | Image |
+|---|---|---|
+| `SimulatedTemperatureSensor`, the quickstart module | [simulated-temperature-sensor](samples/simulated-temperature-sensor) | `ghcr.io/jams4code/simulated-temperature-sensor` |
+| `TemperatureFilter`, the tutorial filter | [temperature-filter](samples/temperature-filter) | `ghcr.io/jams4code/temperature-filter` (from 0.2.0) |
+| `DirectMethodSender` | [direct-method-sender](samples/direct-method-sender) | `ghcr.io/jams4code/direct-method-sender` (from 0.2.0) |
+| `DirectMethodReceiver` | [direct-method-receiver](samples/direct-method-receiver) | `ghcr.io/jams4code/direct-method-receiver` (from 0.2.0) |
+
+Mixed with Microsoft's own images, they show on your gateway that a Rust module and a C# module understand each other: [interop/validate.sh](docs/interop.md#check-it-on-your-own-device) does it in about ten minutes, with public images only.
+
 ## Delivery, in short
 
 - `send_output` completes when edgeHub acknowledges the message. edgeHub acknowledges after storing it for every matching route, also while the cloud is unreachable.
@@ -64,6 +77,7 @@ The only native code is [ring](https://github.com/briansmith/ring), the rustls c
 | [crates/iotedge-module](crates/iotedge-module) | The library |
 | [samples/machine-telemetry](samples/machine-telemetry) | Reference module |
 | [samples/simulated-temperature-sensor](samples/simulated-temperature-sensor) | Port of Microsoft's `SimulatedTemperatureSensor`, for the benchmark |
+| [samples/temperature-filter](samples/temperature-filter), [direct-method-sender](samples/direct-method-sender), [direct-method-receiver](samples/direct-method-receiver) | Ports of Microsoft's tutorial filter and direct method test modules |
 | [samples/interop-probe](samples/interop-probe) | Records what crosses between this crate and Microsoft's C# modules |
 | [docs/design.md](docs/design.md) | Protocol, delivery semantics, limits, tests |
 | [docs/interop.md](docs/interop.md) | Tests against a real runtime and Microsoft's own C# modules |

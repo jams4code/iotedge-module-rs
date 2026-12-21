@@ -4,6 +4,30 @@ The unit and end-to-end tests run against fakes written from the runtime's sourc
 
 > **Status:** I1 to I10 passed on amd64 and arm64 on 4 December 2026 ([amd64](../interop/results/2026-12-04-amd64/README.md), [arm64](../interop/results/2026-12-04-arm64/README.md)). The outage tests are pending. A result stays "pending" until it has been run, and is then filled in with the date and a link to the run.
 
+## Check it on your own device
+
+`interop/validate.sh` runs a short version of these tests on any IoT Edge device, in about ten minutes, with public images only. No .NET build, so it fits a small gateway.
+
+```sh
+HUB=<hub> DEVICE=<test-edge-device> interop/validate.sh
+```
+
+It deploys Microsoft's `SimulatedTemperatureSensor` from MCR next to the Rust ports of `TemperatureFilter`, `DirectMethodSender` and `DirectMethodReceiver`, captures what reaches IoT Hub for four minutes, and prints a pass or fail per check:
+
+| Check | Direction | Passes when |
+|---|---|---|
+| Messages | C# to Rust to IoT Hub | the filter's alerts arrive with the sensor's `sequenceNumber` and `batchId`, plus `MessageType: Alert` |
+| Filter verdicts | Rust | every alert is above the threshold in force when IoT Hub received it |
+| Desired property | IoT Hub to Rust | after `TemperatureThreshold` changes from 25 to 30, alerts keep coming and are all above 30 |
+| No duplicates | Rust | no sequence number reaches IoT Hub twice |
+| Direct methods | Rust to C# | the sender's calls to the sensor's `reset` method answer 200, one every 30 seconds |
+| Direct methods | IoT Hub to Rust | the receiver answers `HelloWorldMethod` with 200 and an unknown method with 501 |
+| Stability | | all four modules still running, none restarted |
+
+The deployment replaces the device's modules, so use a test device; at the end only edgeAgent and edgeHub remain (`KEEP=1` leaves the kit running). About 300 messages reach IoT Hub, well within the free tier. `interop/check_validation.py` checks a saved run again.
+
+The full tests below go further: they build Microsoft's unmodified C# test modules from source and run each direction against them.
+
 ## Setup
 
 | Part | Version |

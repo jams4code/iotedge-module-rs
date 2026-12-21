@@ -2,9 +2,12 @@
 resolver = "3"
 members = [
     "crates/iotedge-module",
+    "samples/direct-method-receiver",
+    "samples/direct-method-sender",
     "samples/interop-probe",
     "samples/machine-telemetry",
     "samples/simulated-temperature-sensor",
+    "samples/temperature-filter",
 ]
 
 [workspace.package]
