@@ -81,14 +81,12 @@ impl TestPki {
 
     fn acceptor(&self) -> TlsAcceptor {
         let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.server_key.clone()));
-        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(self.server_chain.clone(), key)
-        .unwrap();
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(crate::tls::provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(self.server_chain.clone(), key)
+            .unwrap();
         TlsAcceptor::from(Arc::new(config))
     }
 }
@@ -299,6 +297,7 @@ pub(crate) struct InvocationRecord {
 enum Control {
     Send(Packet),
     Close,
+    Freeze,
 }
 
 struct HubState {
@@ -466,6 +465,14 @@ impl FakeEdgeHub {
             for packet_id in held {
                 let _ = connection.send(Control::Send(Packet::PubAck(packet_id)));
             }
+        }
+    }
+
+    /// Stops reading and writing the current connection but keeps it open, as
+    /// a hung edgeHub would.
+    pub(crate) fn freeze(&self) {
+        if let Some(connection) = &lock(&self.state).connection {
+            let _ = connection.send(Control::Freeze);
         }
     }
 
@@ -767,6 +774,9 @@ impl Hub {
                     }
                 }
                 control = controls.recv() => {
+                    if matches!(control, Some(Control::Freeze)) {
+                        std::future::pending::<()>().await;
+                    }
                     let Some(Control::Send(packet)) = control else { break };
                     let mut out = BytesMut::new();
                     codec::encode(&self.outgoing(packet), &mut out).unwrap();

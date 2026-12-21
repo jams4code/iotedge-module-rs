@@ -33,7 +33,7 @@ From the repository root:
 ```sh
 docker buildx build -f samples/direct-method-receiver/Dockerfile \
   --platform linux/amd64,linux/arm64 \
-  -t <registry>/direct-method-receiver:0.1.1 --push .
+  -t <registry>/direct-method-receiver:0.1.2 --push .
 ```
 
 Tagged releases from 0.1.1 publish it as `ghcr.io/jams4code/direct-method-receiver`.
@@ -45,7 +45,7 @@ Tagged releases from 0.1.1 publish it as `ghcr.io/jams4code/direct-method-receiv
   "type": "docker",
   "status": "running",
   "restartPolicy": "always",
-  "settings": { "image": "ghcr.io/jams4code/direct-method-receiver:0.1.1" }
+  "settings": { "image": "ghcr.io/jams4code/direct-method-receiver:0.1.2" }
 }
 ```
 

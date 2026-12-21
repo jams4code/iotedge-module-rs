@@ -30,13 +30,20 @@ pub(crate) fn client_config(trust_bundle_pem: &str) -> Result<Arc<ClientConfig>>
             "the workload API returned a trust bundle without certificates".into(),
         ));
     }
-    let config =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(|error| Error::Tls(error.to_string()))?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+    let config = ClientConfig::builder_with_provider(Arc::new(provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|error| Error::Tls(error.to_string()))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     Ok(Arc::new(config))
+}
+
+/// The ring provider. rustls deprecated its constructor in 0.23.48 because ring
+/// has no post-quantum key exchange. edgeHub does not offer one, and the
+/// replacement, aws-lc-rs, would put `CMake` back in every cross-build.
+#[allow(deprecated, reason = "ring keeps cross-builds free of CMake")]
+pub(crate) fn provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
 }
 
 /// Server name to verify: the gateway hostname the module connects to.

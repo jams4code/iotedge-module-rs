@@ -60,6 +60,8 @@ const WRITE_HIGH_WATER: usize = 256 * 1024;
 const TICK: Duration = Duration::from_millis(250);
 /// How long a token renewal waits for in-flight acknowledgements.
 const RENEWAL_DRAIN: Duration = Duration::from_secs(5);
+/// How long a clean close waits for edgeHub to take the last bytes.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 /// Share of the token lifetime after which it is renewed (C SDK: 80%).
 const RENEW_AT_FRACTION: f64 = 0.8;
 
@@ -1235,8 +1237,13 @@ async fn close_gracefully(
     ended: Ended,
 ) -> Ended {
     encode(&Packet::Disconnect, &mut write_buf);
-    let _ = writer.write_all(&write_buf).await;
-    let _ = writer.shutdown().await;
+    // edgeHub can be connected and not reading. Without a limit, a full socket
+    // would hold the task past the shutdown deadline or the token renewal.
+    let _ = tokio::time::timeout(CLOSE_TIMEOUT, async {
+        let _ = writer.write_all(&write_buf).await;
+        let _ = writer.shutdown().await;
+    })
+    .await;
     ended
 }
 

@@ -728,3 +728,45 @@ async fn shutdown_hands_back_what_edgehub_did_not_confirm() {
         assert!(matches!(delivery.await, Err(Error::Closed)));
     }
 }
+
+// A frozen edgeHub ------------------------------------------------------------
+
+/// Freezes edgeHub, then queues far more than the socket buffers hold, so the
+/// client is left with bytes it cannot write.
+async fn fill_the_socket(hub: &FakeEdgeHub, client: &ModuleClient) {
+    connected(hub, client).await;
+    hub.freeze();
+    tokio::time::sleep(SHORT).await;
+    for _ in 0..16 {
+        let message = Message::new(vec![b'x'; 200 * 1024]);
+        drop(client.queue_output("telemetry", message).await.unwrap());
+    }
+    tokio::time::sleep(SHORT).await;
+}
+
+#[tokio::test]
+async fn shutdown_ends_when_edgehub_stops_reading() {
+    let hub = FakeEdgeHub::start().await;
+    let client = hub.client();
+    fill_the_socket(&hub, &client).await;
+
+    let report = timeout(WAIT, client.shutdown(SHORT))
+        .await
+        .expect("shutdown outlived its deadline");
+    assert_eq!(report.unconfirmed.len() + report.unsent.len(), 16);
+}
+
+#[tokio::test]
+async fn token_renewal_leaves_an_edgehub_that_stopped_reading() {
+    let hub = FakeEdgeHub::start().await;
+    let mut options = hub.options();
+    options.token_ttl = Duration::from_secs(5);
+    let client = hub.client_with(options);
+    fill_the_socket(&hub, &client).await;
+
+    // Renewal is due after 4 s, drains for 5 s, then closes within 1 s.
+    timeout(Duration::from_secs(20), hub.wait_connects(2))
+        .await
+        .expect("the client stayed on the frozen connection");
+    client.send_output("telemetry", reading(1)).await.unwrap();
+}

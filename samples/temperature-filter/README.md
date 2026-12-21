@@ -42,7 +42,7 @@ From the repository root:
 ```sh
 docker buildx build -f samples/temperature-filter/Dockerfile \
   --platform linux/amd64,linux/arm64 \
-  -t <registry>/temperature-filter:0.1.1 --push .
+  -t <registry>/temperature-filter:0.1.2 --push .
 ```
 
 Tagged releases from 0.1.1 publish it as `ghcr.io/jams4code/temperature-filter`.
@@ -56,7 +56,7 @@ Next to the sensor, with the tutorial's routes:
   "type": "docker",
   "status": "running",
   "restartPolicy": "always",
-  "settings": { "image": "ghcr.io/jams4code/temperature-filter:0.1.1" }
+  "settings": { "image": "ghcr.io/jams4code/temperature-filter:0.1.2" }
 }
 ```
 

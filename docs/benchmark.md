@@ -2,7 +2,7 @@
 
 The question this answers: how much memory and CPU does a module built on this crate use, compared with the same module built on the Microsoft C# SDK, on a gateway where memory is short?
 
-> **Status: pending.** No measurement has been recorded yet. Numbers taken on a development laptop are not results and are not published here.
+> **Status:** measured in December 2026 on two Azure gateways limited to 1 GiB of memory. arm64 has three runs per configuration, amd64 has two. Numbers taken on a development laptop are not results and are not published here.
 
 ## What is compared
 
@@ -51,7 +51,7 @@ The free IoT Hub tier accepts 8,000 messages a day, and the peak phase alone wou
 | Image size | `docker image inspect`, compressed and uncompressed |
 | Saving per module | C# steady memory minus Rust steady memory, in MiB |
 
-The tools are in [`bench/`](../bench): `manifest.py` writes the deployment for each configuration, `drive.sh` deploys it and moves through the phases with module twin updates, `outage.sh` takes edgeHub away on the gateway, and `sample.py` reads the cgroup and `/proc` files once per second. The raw samples and the event log are committed with the results, under `bench/results/<date>/`, so the numbers can be recomputed.
+The tools are in [`bench/`](../bench): `manifest.py` writes the deployment for each configuration, `drive.sh` deploys it and moves through the phases with module twin updates, `outage.sh` takes edgeHub away on the gateway, and `sample.py` reads the cgroup and `/proc` files once per second. `analyze.py` turns the samples and the event log of a session into the medians below. The raw samples are about 60 MB, so they are not in the repository; open an issue if you want them.
 
 ## Gateway
 
@@ -59,21 +59,37 @@ The target is a gateway with 1 GiB of memory, run once on amd64 and once on arm6
 
 ## Results
 
-| Measure | Rust | C# as shipped | C# with heap limit | Saved per module |
-|---|---|---|---|---|
-| Memory, idle | pending | pending | pending | pending |
-| Memory, steady | pending | pending | pending | pending |
-| Memory, peak | pending | pending | pending | pending |
-| Minimum MemAvailable | pending | pending | pending | |
-| CPU, steady | pending | pending | pending | |
-| CPU, peak | pending | pending | pending | |
-| Throughput, peak | pending | pending | pending | |
-| Time to first message | pending | pending | pending | |
-| Recovery time | pending | pending | pending | |
-| Image size | pending | pending | pending | |
+Medians. Three runs on arm64, two on amd64.
 
-Gateway: pending (model, CPU, memory, OS, IoT Edge version).
+| Measure | Rust arm64 | C# arm64 | Rust amd64 | C# amd64 |
+|---|---|---|---|---|
+| Container memory, steady | 2.0 MiB | 44.3 MiB | 4.3 MiB | 44.2 MiB |
+| Anonymous memory, steady | 0.4 MiB | 16.0 MiB | 0.4 MiB | 16.0 MiB |
+| CPU per message, peak | 69 µs | 342 µs | 46 µs | 240 µs |
+
+On arm64, also:
+
+| Measure | Rust | C# |
+|---|---|---|
+| Highest memory in a run | 5.4 MiB | 132.7 MiB |
+| Throughput, peak | 3,681 messages/s at 25.4% of a core | 2,158 messages/s at 73.9% of a core |
+| Minimum MemAvailable on the gateway, peak | 160 MiB | 75 MiB |
+| Image size | 56.5 MB | 154 MB |
+| Recovery after an edgeHub restart | 2.0 s | 2.3 s |
+
+With a 32 MiB heap limit, the C# module takes 39.3 MiB in steady use and 68.7 MiB at its highest on arm64.
+
+Gateways: Azure Standard_D2pls_v6 (arm64) and D2als_v6 (amd64), kernel started with `mem=1G`, Ubuntu 24.04, aziot-edge 1.6.4, edgeHub 1.6.8. Both SDKs talked to the same edgeHub.
 
 ## Reading the numbers
 
-A smaller module only matters if the saving holds across many modules on one gateway. The report states the saving per module and what it means for a gateway running N modules, and it says plainly where the Rust module is not better.
+- The saving is about 42 MiB per module on arm64 and 40 MiB on amd64. Of that, about 15.6 MiB is anonymous memory, which the kernel cannot take back. The rest is mostly file pages of the .NET runtime, which it can reclaim under pressure.
+- Recovery is on par. The Rust module is not faster to come back.
+- The measurement covers one small module that sends one message at a time. It says nothing about a module whose memory goes to its own data.
+
+## What is missing
+
+- The third amd64 run of each configuration.
+- The side-by-side runs. At the peak rate the two sensors together stalled the 1 GiB gateways, so those runs do not count.
+- Time to first message, which was not extracted.
+- System updates were paused on both gateways from 17 December, after an unattended upgrade stalled the amd64 gateway during a run on 16 December. That run was discarded.
