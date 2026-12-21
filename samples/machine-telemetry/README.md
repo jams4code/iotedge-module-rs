@@ -56,7 +56,7 @@ From the repository root:
 ```sh
 docker buildx build -f samples/machine-telemetry/Dockerfile \
   --platform linux/amd64,linux/arm64 \
-  -t <registry>/machine-telemetry:0.1.1 --push .
+  -t <registry>/machine-telemetry:0.1.2 --push .
 ```
 
 The image runs as a non-root user on a distroless base with no shell. Each platform compiles natively when built on a matching machine; under emulation it works, only slower.

@@ -11,14 +11,14 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/jams4code/iotedge-module-rs"
 
 [workspace.dependencies]
-iotedge-module = { path = "crates/iotedge-module", version = "0.1.1" }
+iotedge-module = { path = "crates/iotedge-module", version = "0.1.2" }
 
 base64 = "0.23"
 bytes = "1"
