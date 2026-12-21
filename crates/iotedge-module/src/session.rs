@@ -229,9 +229,11 @@ pub(crate) struct Session {
     /// Connection number. Input acknowledgements from earlier connections are void.
     epoch: u64,
     ready: bool,
-    /// Inbound QoS 1 packet ids in arrival order and whether the application
-    /// is done with them. PUBACKs go out in this order (MQTT 3.1.1, 4.6).
-    input_acks: VecDeque<(u16, bool)>,
+    /// Inbound QoS 1 packet ids in arrival order and whether they can be
+    /// acknowledged: inputs once the application is done with them, every
+    /// other publish on receipt. PUBACKs go out in this order (MQTT 3.1.1,
+    /// 4.6), and edgeHub's MQTT gateway relies on it.
+    inbound_acks: VecDeque<(u16, bool)>,
     acks_dirty: bool,
     /// An input waiting for capacity. Reading pauses until it is delivered.
     stalled_input: Option<StalledInput>,
@@ -262,7 +264,7 @@ impl Session {
             subscribe_ids: Vec::new(),
             epoch: 0,
             ready: false,
-            input_acks: VecDeque::new(),
+            inbound_acks: VecDeque::new(),
             acks_dirty: false,
             stalled_input: None,
             shutdown: None,
@@ -561,7 +563,16 @@ impl Session {
     }
 
     fn handle_publish(&mut self, publish: Publish, write_buf: &mut BytesMut) {
-        match self.cx.topics.classify(&publish.topic) {
+        let inbound = self.cx.topics.classify(&publish.topic);
+        // Every subscription asks for QoS 1, so edgeHub sends twin responses,
+        // desired patches and method requests at QoS 1 too, and pairs each
+        // PUBACK with the oldest publish still waiting for one. A missing
+        // PUBACK here would make every later input's PUBACK settle the wrong
+        // message. Inputs are acknowledged when the application is done.
+        if !matches!(inbound, Inbound::Input { .. }) {
+            self.ack_on_receipt(publish.qos, publish.packet_id, write_buf);
+        }
+        match inbound {
             Inbound::Input {
                 input_name,
                 mut message,
@@ -616,10 +627,6 @@ impl Session {
             }
             Inbound::Unknown => {
                 tracing::debug!(topic = %publish.topic, "ignoring a publish on an unknown topic");
-                if publish.qos == QoS::AtLeastOnce {
-                    self.input_acks.push_back((publish.packet_id, true));
-                    self.release_acks(write_buf);
-                }
             }
         }
     }
@@ -639,15 +646,12 @@ impl Session {
         let at_least_once = qos == QoS::AtLeastOnce;
         let Some(sink) = &self.inputs else {
             // Nobody reads inputs: acknowledge so edgeHub does not redeliver forever.
-            if at_least_once {
-                self.input_acks.push_back((packet_id, true));
-                self.release_acks(write_buf);
-            }
+            self.ack_on_receipt(qos, packet_id, write_buf);
             return;
         };
         let ack = at_least_once.then_some((self.epoch, packet_id));
         if at_least_once {
-            self.input_acks.push_back((packet_id, false));
+            self.inbound_acks.push_back((packet_id, false));
         }
         let input = InputMessage::new(
             input_name,
@@ -858,9 +862,18 @@ impl Session {
         }
     }
 
+    /// Acknowledges a QoS 1 publish that needs nothing from the application.
+    /// Its PUBACK still waits behind those of inputs that arrived earlier.
+    fn ack_on_receipt(&mut self, qos: QoS, packet_id: u16, write_buf: &mut BytesMut) {
+        if qos == QoS::AtLeastOnce {
+            self.inbound_acks.push_back((packet_id, true));
+            self.release_acks(write_buf);
+        }
+    }
+
     fn release_acks(&mut self, write_buf: &mut BytesMut) {
-        while let Some(&(packet_id, true)) = self.input_acks.front() {
-            self.input_acks.pop_front();
+        while let Some(&(packet_id, true)) = self.inbound_acks.front() {
+            self.inbound_acks.pop_front();
             encode(&Packet::PubAck(packet_id), write_buf);
         }
     }
@@ -921,7 +934,7 @@ impl Session {
             Command::AckInput { epoch, packet_id } => {
                 if epoch == self.epoch {
                     if let Some(entry) = self
-                        .input_acks
+                        .inbound_acks
                         .iter_mut()
                         .find(|(id, done)| *id == packet_id && !*done)
                     {
@@ -1046,7 +1059,7 @@ impl Session {
         let in_flight = &self.in_flight;
         self.packet_index
             .retain(|_, seq| in_flight.contains_key(seq));
-        self.input_acks.clear();
+        self.inbound_acks.clear();
         self.acks_dirty = false;
         self.stalled_input = None;
         self.method_responses.clear();

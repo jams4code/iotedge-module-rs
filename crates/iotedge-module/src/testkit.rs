@@ -313,6 +313,11 @@ struct HubState {
     subscriptions: Vec<Vec<String>>,
     events: Vec<Event>,
     input_acks: Vec<u16>,
+    /// QoS 1 publishes sent to the module, in wire order, waiting for their
+    /// PUBACK, and whether each one is an input.
+    awaiting_ack: VecDeque<(u16, bool)>,
+    /// PUBACKs that did not match the oldest publish waiting for one.
+    ack_errors: Vec<String>,
     method_responses: HashMap<String, (u16, Bytes)>,
     invocations: Vec<InvocationRecord>,
     connection: Option<mpsc::UnboundedSender<Control>>,
@@ -348,6 +353,8 @@ impl FakeEdgeHub {
             subscriptions: Vec::new(),
             events: Vec::new(),
             input_acks: Vec::new(),
+            awaiting_ack: VecDeque::new(),
+            ack_errors: Vec::new(),
             method_responses: HashMap::new(),
             invocations: Vec::new(),
             connection: None,
@@ -656,6 +663,13 @@ impl Drop for FakeEdgeHub {
             task.abort();
         }
         self.drop_connection();
+        if !std::thread::panicking() {
+            let errors = lock(&self.state).ack_errors.clone();
+            assert!(
+                errors.is_empty(),
+                "the module acknowledged out of order: {errors:?}"
+            );
+        }
     }
 }
 
@@ -671,6 +685,28 @@ impl Hub {
         let value = change(&mut lock(&self.state));
         self.changed.notify_waiters();
         value
+    }
+
+    /// Prepares a packet for the wire as edgeHub's MQTT gateway does. Every
+    /// subscription is granted QoS 1, so every publish leaves at QoS 1 with
+    /// its own packet id and waits for a PUBACK, inputs and twin, desired
+    /// and method publishes alike.
+    fn outgoing(&self, packet: Packet) -> Packet {
+        let Packet::Publish(mut publish) = packet else {
+            return packet;
+        };
+        self.update(|state| {
+            if publish.qos == QoS::AtMostOnce {
+                state.next_packet_id = state.next_packet_id.wrapping_add(1).max(1);
+                publish.qos = QoS::AtLeastOnce;
+                publish.packet_id = state.next_packet_id;
+            }
+            let input = publish
+                .topic
+                .starts_with(&format!("devices/{DEVICE}/modules/{MODULE}/inputs/"));
+            state.awaiting_ack.push_back((publish.packet_id, input));
+        });
+        Packet::Publish(publish)
     }
 
     async fn serve_mqtt<S: AsyncRead + AsyncWrite + Unpin>(&self, stream: S) {
@@ -724,7 +760,7 @@ impl Hub {
                     }
                     for reply in self.handle(packet) {
                         let mut out = BytesMut::new();
-                        codec::encode(&reply, &mut out).unwrap();
+                        codec::encode(&self.outgoing(reply), &mut out).unwrap();
                         if writer.write_all(&out).await.is_err() {
                             break;
                         }
@@ -733,7 +769,7 @@ impl Hub {
                 control = controls.recv() => {
                     let Some(Control::Send(packet)) = control else { break };
                     let mut out = BytesMut::new();
-                    codec::encode(&packet, &mut out).unwrap();
+                    codec::encode(&self.outgoing(packet), &mut out).unwrap();
                     if writer.write_all(&out).await.is_err() {
                         break;
                     }
@@ -748,8 +784,10 @@ impl Hub {
             {
                 state.connection = None;
             }
-            // Acknowledgements held for this connection die with it.
+            // Acknowledgements held for this connection die with it, and so
+            // do the publishes waiting for the module's.
             state.held.clear();
+            state.awaiting_ack.clear();
         });
     }
 
@@ -792,8 +830,21 @@ impl Hub {
                     granted,
                 })]
             }
+            // edgeHub's MQTT gateway pairs each PUBACK with the oldest
+            // publish still waiting for one, and ignores it otherwise.
             Packet::PubAck(packet_id) => {
-                self.update(|state| state.input_acks.push(packet_id));
+                self.update(|state| match state.awaiting_ack.front() {
+                    Some(&(expected, input)) if expected == packet_id => {
+                        state.awaiting_ack.pop_front();
+                        if input {
+                            state.input_acks.push(packet_id);
+                        }
+                    }
+                    expected => state.ack_errors.push(format!(
+                        "PUBACK {packet_id} while {:?} was expected",
+                        expected.map(|(id, _)| id)
+                    )),
+                });
                 Vec::new()
             }
             Packet::Publish(publish) => self.handle_publish(publish),

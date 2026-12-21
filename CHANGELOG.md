@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Twin responses, desired property patches and direct method requests are acknowledged. edgeHub sends them at QoS 1 and pairs each PUBACK with the oldest message still waiting for one, so a missing acknowledgement made every later input's PUBACK settle the previous input. edgeHub then timed each input out after 30 seconds and sent it again. Modules that read inputs and also used the twin, desired properties or direct methods were affected, including the `simulated-temperature-sensor` sample's `control` input.
+
 ## [0.1.0] - 2026-12-16
 
 ### Added
