@@ -1,5 +1,11 @@
 # iotedge-module
 
+[![crates.io](https://img.shields.io/crates/v/iotedge-module.svg)](https://crates.io/crates/iotedge-module)
+[![docs.rs](https://img.shields.io/docsrs/iotedge-module.svg)](https://docs.rs/iotedge-module)
+[![License: MIT OR Apache-2.0](https://img.shields.io/crates/l/iotedge-module.svg)](https://github.com/jams4code/iotedge-module-rs#license)
+[![CI](https://github.com/jams4code/iotedge-module-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/jams4code/iotedge-module-rs/actions/workflows/ci.yml)
+[![Rust 1.85+](https://img.shields.io/crates/msrv/iotedge-module.svg)](https://crates.io/crates/iotedge-module)
+
 A native async Rust client for [Azure IoT Edge](https://learn.microsoft.com/azure/iot-edge/) modules.
 
 It gives a module what the Microsoft module SDKs give it (routed inputs and outputs, module twin, direct methods), in Rust, with no C SDK underneath, and with explicit limits on what it keeps in memory.
